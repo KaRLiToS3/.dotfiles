@@ -87,4 +87,50 @@ function M.move_out_of_group()
     w.group:remove(w)
 end
 
+-- Lanza una app y hace flotar (dimensionada y centrada) la próxima ventana
+-- de esa clase.
+--
+-- Hace falta con apps de instancia única (Nautilus, nemo...): si ya hay una
+-- ventana abierta, el proceso lanzado solo le pide otra por D-Bus al proceso
+-- existente y sale, así que las reglas de exec_cmd (que van por PID) no
+-- casan, y GTK4 ya no tiene --name para cambiar la clase.
+--
+-- Se hace en window.open, con la ventana ya colocada en el layout. NO usar
+-- window.open_early: ahí aún no está en el layout, `float` se ignora y
+-- `resize` tumba Hyprland (SIGSEGV en Layout::CSpace::resizeTarget, 0.56.2).
+-- Ver documentation/nautilus-floating.md.
+
+-- Segundos que se espera a la ventana antes de descartar la petición
+M.LAUNCH_TIMEOUT = 8
+
+local pending_float = {} -- clase -> { w, h (proporción del monitor), deadline (os.time) }
+
+function M.launch_floating(cmd, class, w_ratio, h_ratio)
+    pending_float[class] = { w = w_ratio, h = h_ratio, deadline = os.time() + M.LAUNCH_TIMEOUT }
+    hl.exec_cmd(cmd)
+end
+
+hl.on("window.open", function(w)
+    local p = pending_float[w.class]
+    if p == nil then return end
+
+    -- Solo la primera ventana: las siguientes de esa clase se abren normales
+    pending_float[w.class] = nil
+    if os.time() > p.deadline then return end
+
+    local target = "address:" .. w.address
+    hl.dispatch(hl.dsp.window.float({ action = "on", window = target }))
+
+    local m = w.monitor or hl.get_active_monitor()
+    if m ~= nil then
+        -- width/height del monitor son físicos; el tamaño de ventana es lógico
+        hl.dispatch(hl.dsp.window.resize({
+            x = math.floor(m.width  / m.scale * p.w),
+            y = math.floor(m.height / m.scale * p.h),
+            window = target,
+        }))
+    end
+    hl.dispatch(hl.dsp.window.center({ window = target }))
+end)
+
 return M

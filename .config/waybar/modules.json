@@ -1,19 +1,249 @@
 {
+    // Iconos: Nerd Font (Material Design). Los <span color> colorean solo el icono
+    // con el rojo del tema (#ff3333); el texto toma el color del CSS.
+
+    // -----------------------------------------------------
+    // Izquierda
+    // -----------------------------------------------------
+
+    // Rofi Application Launcher
+    "custom/appmenu": {
+        "format": "",
+        "tooltip-format": "Click: lanzador de aplicaciones\nClick derecho: atajos de teclado",
+        "on-click": "rofi -show drun -replace",
+        "on-click-right": "~/.config/ml4w/scripts/keybindings.sh",
+        "tooltip": false
+    },
+
+    // Reproductor (MPRIS: Spotify, navegador...). Se oculta si no suena nada.
+    // Click: play/pausa · Click derecho: siguiente · Click central: anterior
+    "mpris": {
+        "format": "{player_icon} {dynamic}",
+        "format-paused": "{status_icon} <i>{dynamic}</i>",
+        "format-stopped": "",
+        "player-icons": {
+            "default": "<span color='#ff3333'>󰎇</span>",
+            "spotify": "<span color='#ff3333'>󰓇</span>",
+            "firefox": "<span color='#ff3333'>󰈹</span>",
+            "chromium": "<span color='#ff3333'>󰊯</span>",
+            "brave": "<span color='#ff3333'>󰖟</span>",
+            "vlc": "<span color='#ff3333'>󰕼</span>"
+        },
+        "status-icons": {
+            "paused": "<span color='#7a7a7a'>󰏤</span>"
+        },
+        "dynamic-order": ["title", "artist"],
+        "dynamic-separator": " · ",
+        "dynamic-len": 45
+    },
+
+    // -----------------------------------------------------
+    // Centro
+    // -----------------------------------------------------
+
     // Workspaces
-    "hyprland/workspaces" : {
+    "hyprland/workspaces": {
         "on-click": "activate",
         "active-only": false,
         "all-outputs": true,
-        "format": "{}",
-        "format-icons": {
-			"urgent": "",
-			"active": "",
-			"default": ""
-        },
+        "format": "{name}",
         "persistent-workspaces": {
              "*": 5
-        }       
+        }
     },
+
+    // -----------------------------------------------------
+    // Derecha — isla "stats"
+    // -----------------------------------------------------
+
+    "group/stats": {
+        "orientation": "inherit",
+        "modules": [
+            "cpu",
+            "temperature",
+            "memory",
+            "custom/gpu"
+        ]
+    },
+
+    // CPU
+    "cpu": {
+        "interval": 5,
+        "format": "<span color='#ff3333'></span> {usage:>2}%",
+        "states": {
+            "warning": 70,
+            "critical": 90
+        },
+        "on-click": "alacritty -e htop"
+    },
+
+    // Temperatura CPU (Package id 0 de coretemp)
+    // 90 °C: el i9-14900HX pasa de 80 en carga normal y el aviso parpadearía todo el rato
+    "temperature": {
+        "hwmon-path-abs": "/sys/devices/platform/coretemp.0/hwmon",
+        "input-filename": "temp1_input",
+        "critical-threshold": 90,
+        "interval": 5,
+        "format": "<span color='#ff3333'>{icon}</span> {temperatureC}°",
+        "format-critical": "{icon} {temperatureC}°",
+        "format-icons": ["󱃃", "󰔏", "󱃂"],
+        "tooltip-format": "CPU: {temperatureC} °C",
+        "on-click": "psensor"
+    },
+
+    // Memory
+    "memory": {
+        "interval": 10,
+        "format": "<span color='#ff3333'></span> {percentage:>2}%",
+        "tooltip-format": "RAM: {used:0.1f} / {total:0.1f} GiB\nSwap: {swapUsed:0.1f} / {swapTotal:0.1f} GiB",
+        "states": {
+            "warning": 75,
+            "critical": 90
+        },
+        "on-click": "alacritty -e htop"
+    },
+
+    // GPU NVIDIA — muestra "off" si la dGPU está suspendida (ver scripts/gpu.sh)
+    "custom/gpu": {
+        "exec": "~/.config/waybar/scripts/gpu.sh",
+        "return-type": "json",
+        "interval": 10
+    },
+
+    // -----------------------------------------------------
+    // Derecha — isla "controls"
+    // -----------------------------------------------------
+
+    "group/controls": {
+        "orientation": "inherit",
+        "modules": [
+            "custom/asus-profile",
+            "idle_inhibitor",
+            "backlight",
+            "pulseaudio",
+            "battery"
+        ]
+    },
+
+    // Perfil de energía ROG (asusd)
+    "custom/asus-profile": {
+        "exec": "~/.config/waybar/scripts/asus-profile.sh",
+        "return-type": "json",
+        "interval": 3,
+        "signal": 8,
+        "on-click": "asusctl profile next >/dev/null && pkill -RTMIN+8 waybar",
+        "on-click-right": "rog-control-center"
+    },
+
+    // Idle Inhibitor (swayidle lo respeta: ni apaga pantalla ni suspende)
+    "idle_inhibitor": {
+        "format": "{icon}",
+        "format-icons": {
+            "activated": "󰅶",
+            "deactivated": "󰛊"
+        },
+        "tooltip-format-activated": "Reposo <b>bloqueado</b>: la pantalla no se apagará ni se suspenderá",
+        "tooltip-format-deactivated": "Reposo normal\nClick: mantener despierto · Click derecho: bloquear",
+        "on-click-right": "swaylock -f -c 000000"
+    },
+
+    "backlight": {
+        "format": "<span color='#ff3333'>{icon}</span> {percent}%",
+        "format-icons": ["󰃝", "󰃞", "󰃟", "󰃠"],
+        "on-scroll-up": "brightnessctl set 1%+",
+        "on-scroll-down": "brightnessctl set 1%-",
+        "on-click": "brightnessctl set 40%",
+        "tooltip": true,
+        "tooltip-format": "Brillo: {percent}%\nClick: 40% · Rueda: ajustar"
+    },
+
+    // Pulseaudio
+    "pulseaudio": {
+        // "scroll-step": 1, // %, can be a float
+        "format": "<span color='#ff3333'>{icon}</span> {volume}%",
+        "format-bluetooth": "<span color='#ff3333'>󰂰</span> {volume}% {format_source}",
+        "format-bluetooth-muted": "<span color='#7a7a7a'>󰖁</span> {format_source}",
+        "format-muted": "<span color='#7a7a7a'>󰖁</span> {format_source}",
+        "format-source": "<span color='#ff3333'>󰍬</span> {volume}%",
+        "format-source-muted": "<span color='#7a7a7a'>󰍭</span>",
+        "format-icons": {
+            "headphone": "󰋋",
+            "hands-free": "󰋎",
+            "headset": "󰋎",
+            "phone": "󰏲",
+            "portable": "󰏲",
+            "car": "󰄋",
+            "default": ["󰕿", "󰖀", "󰕾"]
+        },
+        "on-click": "pavucontrol"
+    },
+
+    // Battery
+    "battery": {
+        "states": {
+            // "good": 95,
+            "warning": 30,
+            "critical": 15
+        },
+        "format": "<span color='#ff3333'>{icon}</span> {capacity}%",
+        "format-charging": "<span color='#ff3333'>󰂄</span> {capacity}%",
+        "format-plugged": "<span color='#ff3333'>󰚥</span> {capacity}%",
+        // Con el límite de carga al 80 % el estado es "Not charging", no "Plugged"
+        "format-not-charging": "<span color='#ff3333'>󰚥</span> {capacity}%",
+        "format-alt": "<span color='#ff3333'>{icon}</span> {time}",
+        // "format-good": "", // An empty format will hide the module
+        // "format-full": "",
+        "format-icons": [
+            "󰂎", "󰁺", "󰁻", "󰁼",
+            "󰁽", "󰁾", "󰁿", "󰂀",
+            "󰂁", "󰂂", "󰁹"
+        ],
+        "tooltip-format": "{timeTo}\nConsumo: {power:.1f} W"
+    },
+
+    // -----------------------------------------------------
+    // Derecha — islas sueltas
+    // -----------------------------------------------------
+
+    // Clock: solo la hora; fecha y calendario en el tooltip (click alterna a fecha)
+    "clock": {
+        "locale": "es_ES.UTF-8",
+        "format": "<span color='#ff3333'>󱑎</span> {:%H:%M}",
+        "format-alt": "<span color='#ff3333'>󰸗</span> {:%a %d %b  %H:%M}",
+        "tooltip-format": "<span size='large' color='#ff3333'><b>{:%A, %d de %B de %Y}</b></span>\n\n<tt>{calendar}</tt>",
+        "calendar": {
+            "mode": "month",
+            "on-scroll": 1,
+            "format": {
+                "months":   "<span color='#ff3333'><b>{}</b></span>",
+                "weekdays": "<span color='#cc0000'><b>{}</b></span>",
+                "days":     "<span color='#e6e6e6'>{}</span>",
+                "today":    "<span background='#cc0000' color='#ffffff'><b>{}</b></span>"
+            }
+        },
+        // Rueda sobre el reloj: cambia de mes en el calendario
+        "actions": {
+            "on-scroll-up": "shift_down",
+            "on-scroll-down": "shift_up"
+        }
+    },
+
+    // System tray
+    "tray": {
+        "icon-size": 20,
+        "spacing": 10
+    },
+
+    // Power Menu
+    "custom/exit": {
+        "format": "󰐥",
+        "tooltip-format": "Menú de apagado",
+        "on-click": "wlogout -b 3"
+    },
+
+    // -----------------------------------------------------
+    // No usados en la barra (listos para añadir a config)
+    // -----------------------------------------------------
 
     // Hyprland Window
     "hyprland/window": {
@@ -27,75 +257,33 @@
         "separate-outputs": true
     },
 
-    // Rofi Application Launcher
-    "custom/appmenu": {
-        "format": "Apps",
-        "tooltip-format": "Left: Open the application launcher\nRight: Show all keybindings",
-        "on-click": "rofi -show drun -replace",
-        "on-click-right": "~/.config/ml4w/scripts/keybindings.sh",
-        "tooltip": false
-    },
-    
-    // Power Menu
-    "custom/exit": {
-        "format": "",
-        "tooltip-format": "Powermenu",
-        "on-click": "wlogout -b 3",
-        "tooltip": false
-    },
-
     // Keyboard State
     "keyboard-state": {
         "numlock": true,
         "capslock": true,
         "format": "{name} {icon}",
         "format-icons": {
-            "locked": "",
-            "unlocked": ""
+            "locked": "󰌾",
+            "unlocked": "󰿆"
         }
-    },
-
-    // System tray
-    "tray": {
-        // "icon-size": 21,
-        "spacing": 10
-    },
-    // Clock
-    "clock": {
-        // "timezone": "America/New_York",
-        "format": "{:%H:%M 🕒  %d-%m-%Y 🗓️}",
-        "tooltip-format": "<big>{:%Y %B}</big>\n<tt><small>{calendar}</small></tt>",
-        "format-alt": "{:%H:%M 🕒}"
     },
 
     // System
     "custom/system": {
-        "format": "",
+        "format": "󰘚",
         "tooltip": false
-    },
-
-    // CPU
-    "cpu": {
-        "format": "CPU {usage}%",
-        "on-click": "alacritty -e htop"
-    },
-
-    // Memory
-    "memory": {
-        "format": "RAM {}%",
-        "on-click": "alacritty -e htop"
     },
 
     // Harddisc space used
     "disk": {
         "interval": 30,
-        "format": "DISK {percentage_used}% ",
+        "format": "<span color='#ff3333'>󰋊</span> {percentage_used}%",
         "path": "/",
         "on-click": "alacritty -e htop"
-    }, 
+    },
 
     "hyprland/language": {
-        "format": "/ K {short}"
+        "format": "󰌌 {short}"
     },
 
     // Group Hardware
@@ -105,7 +293,7 @@
             "transition-duration": 300,
             "children-class": "not-memory",
             "transition-left-to-right": false
-        },        
+        },
         "modules": [
             "custom/system",
             "disk",
@@ -114,108 +302,32 @@
             "hyprland/language"
         ]
     },
-    
-   // Network
+
+    // Network
     "network": {
         "format": "{ifname}",
-        "format-wifi": "   {signalStrength}%",
-        "format-ethernet": "  {ipaddr}",
-        "format-disconnected": "Not connected", //An empty format will hide the module.
-        "tooltip-format": " {ifname} via {gwaddri}",
-        "tooltip-format-wifi": "   {essid} ({signalStrength}%)",
-        "tooltip-format-ethernet": "  {ifname} ({ipaddr}/{cidr})",
-        "tooltip-format-disconnected": "Disconnected",
+        "format-wifi": "<span color='#ff3333'>󰖩</span> {signalStrength}%",
+        "format-ethernet": "<span color='#ff3333'>󰌗</span> {ipaddr}",
+        "format-disconnected": "<span color='#7a7a7a'>󰖪</span>", //An empty format will hide the module.
+        "tooltip-format": "{ifname} via {gwaddr}",
+        "tooltip-format-wifi": "{essid} ({signalStrength}%)",
+        "tooltip-format-ethernet": "{ifname} ({ipaddr}/{cidr})",
+        "tooltip-format-disconnected": "Desconectado",
         "max-length": 50,
         "on-click": "alacritty -e nmtui"
     },
 
-    // Battery
-    "battery": {
-        "states": {
-            // "good": 95,
-            "warning": 30,
-            "critical": 15
-        },
-        "format": "{icon}   {capacity}%",
-        "format-charging": "  {capacity}%",
-        "format-plugged": "  {capacity}%",
-        "format-alt": "{icon}  {time}",
-        // "format-good": "", // An empty format will hide the module
-        // "format-full": "",
-        "format-icons": [" ", " ", " ", " ", " "]
-    },
-
-    // Pulseaudio
-    "pulseaudio": {
-        // "scroll-step": 1, // %, can be a float
-        "format": "{icon}  {volume}%",
-        "format-bluetooth": "{volume}%   {format_source}",
-        "format-bluetooth-muted": " {icon}   {format_source}",
-        "format-muted": " {format_source}",
-        "format-source": "{volume}% ",
-        "format-source-muted": "",
-        "format-icons": {
-            "headphone": "",
-            "hands-free": "",
-            "headset": "",
-            "phone": "",
-            "portable": "",
-            "car": "",
-            "default": ["", " ", " "]
-        },
-        "on-click": "pavucontrol"
-    },
-
-    // Bluetooth
-    // "bluetooth": {
-    //     "format-disabled": "",
-    //     "format-off": "",
-    //     "interval": 30,
-    //     "on-click": "blueman-manager",
-    //     "format-no-controller": ""
-    // },
-
-    // Other
-    "user": {
-        "format": "{user}",
-        "interval": 60,
-        "icon": false,
-    },
-
-    // Idle Inhibator
-    "idle_inhibitor": {
-        "format": "{icon}",
-        "tooltip": true,
-        "format-icons":{
-            "activated": "",
-            "deactivated": ""
-        },
-        "on-click-right": "hyprlock"        
-    },
-
-    "temperature": {
-        "hwmon-path-abs": "/sys/devices/platform/coretemp.0/hwmon",
-        "input-filename": "temp1_input",
-        "critical-threshold": 80,
-        "format": "{temperatureC}°C \uf2c9",
-        "on-click": "psensor"
-    },
-
     "bluetooth": {
-        "format": " 󰂯 ",
+        "format": "󰂯",
         "tooltip": true,
         "tooltip-format": "Configuración de Bluetooth",
         "on-click": "blueman-manager"
     },
 
-    "backlight": {
-        "format": "{icon} {percent}%",
-        "format-icons": ["🌑", "🌘", "🌗", "🌖", "🌕", "☀️", "🔆", "💡", "🌟"],
-        "on-scroll-up": "brightnessctl set 1%+",
-        "on-scroll-down": "brightnessctl set 1%-",
-        "min-length": 6,
-        "on-click": "brightnessctl set 40%",
-        "tooltip": true,
-        "tooltip-format": "Brightness: {percent}%\nClick to set 50%\nScroll to adjust"
+    // Other
+    "user": {
+        "format": "{user}",
+        "interval": 60,
+        "icon": false
     }
 }

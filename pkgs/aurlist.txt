@@ -4,6 +4,7 @@ brave-bin
 burpsuite
 i386-elf-gcc
 intellij-idea-ultimate-edition
+nautilus-open-any-terminal
 neofetch
 realvnc-vnc-viewer
 shell-color-scripts-git

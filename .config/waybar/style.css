@@ -1,324 +1,291 @@
 /* -----------------------------------------------------
- * Waybar CSS #1A1A1A
+ * Waybar — islas flotantes rojo/negro
+ * Colores alineados con el borde activo de Hyprland
+ * (ff3333 -> 990000, ver hypr/sources/look_and_feel.lua) y rofi.
+ *
+ * Animaciones: las infinitas (keyframes) solo en estados de alerta
+ * transitorios; GTK redibuja la barra en cada frame mientras corren,
+ * así que no se usan en estados normales para no gastar batería.
  * ----------------------------------------------------- */
-@define-color backgroundlight #1A1A1A;
-@define-color backgrounddark #000000;
-@define-color workspacesbackground1 #262626;
-@define-color workspacesbackground2 #CC0000;
-@define-color bordercolor #800000;
-@define-color textcolor1 #FFFFFF;
-@define-color textcolor2 #E6E6E6;
-@define-color textcolor3 #FFFFFF;
-@define-color iconcolor #FF3333;
+
+@define-color red        #ff3333;
+@define-color red-mid    #cc0000;
+@define-color red-dark   #990000;
+@define-color red-deep   #1f0505;
+@define-color bg         rgba(10, 10, 10, 0.80);
+@define-color fg         #e6e6e6;
+@define-color fg-dim     #7a7a7a;
+@define-color white      #ffffff;
 
 /* -----------------------------------------------------
- * General 
+ * General
  * ----------------------------------------------------- */
 
 * {
-    font-family: "Fira Sans Semibold", FontAwesome, Roboto, Helvetica, Arial, sans-serif;
+    font-family: "JetBrainsMono Nerd Font Propo", "Symbols Nerd Font", sans-serif;
+    font-size: 17px;
+    font-weight: bold;
     border: none;
-    border-radius: 0px;
+    border-radius: 0;
+    min-height: 0;
 }
 
 window#waybar {
-    background-color: rgba(0,0,0,0.2);
-    border-bottom: 0px solid #ffffff;
-    /* color: #FFFFFF; */
-    transition-property: background-color;
-    transition-duration: .5s;
+    background-color: transparent;
+    color: @fg;
 }
 
 /* -----------------------------------------------------
- * Workspaces 
+ * Islas
+ * ----------------------------------------------------- */
+
+@keyframes island-in {
+    from { opacity: 0; margin-top: 0;   margin-bottom: 12px; }
+    to   { opacity: 1; margin-top: 6px; margin-bottom: 6px; }
+}
+
+#custom-appmenu,
+#mpris,
+#workspaces,
+#stats,
+#controls,
+#clock,
+#tray,
+#custom-exit {
+    background-color: @bg;
+    border: 1px solid alpha(@red, 0.25);
+    border-radius: 15px;
+    margin: 6px 0;
+    padding: 0 14px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+    transition: border-color 250ms ease, box-shadow 250ms ease, background-color 250ms ease, color 250ms ease;
+    animation: island-in 600ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+#custom-appmenu:hover,
+#mpris:hover,
+#workspaces:hover,
+#stats:hover,
+#controls:hover,
+#clock:hover,
+#tray:hover {
+    border-color: alpha(@red, 0.75);
+    box-shadow: 0 0 10px alpha(@red, 0.35);
+}
+
+/* Módulos dentro de las islas agrupadas */
+#cpu,
+#temperature,
+#memory,
+#custom-gpu,
+#custom-asus-profile,
+#idle_inhibitor,
+#backlight,
+#pulseaudio,
+#battery {
+    color: @fg;
+    padding: 0 9px;
+    margin: 5px 0;
+    border-radius: 10px;
+    transition: background-color 200ms ease, color 200ms ease, box-shadow 200ms ease;
+}
+
+#cpu:hover,
+#temperature:hover,
+#memory:hover,
+#custom-gpu:hover,
+#custom-asus-profile:hover,
+#idle_inhibitor:hover,
+#backlight:hover,
+#pulseaudio:hover,
+#battery:hover {
+    color: @white;
+    background-color: alpha(@red, 0.16);
+}
+
+#stats,
+#controls {
+    padding: 0 4px;
+}
+
+/* -----------------------------------------------------
+ * Lanzador (logo Arch)
+ * ----------------------------------------------------- */
+
+#custom-appmenu {
+    color: @red;
+    font-size: 23px;
+    padding: 0 18px 0 15px;
+}
+
+#custom-appmenu:hover {
+    color: @white;
+    background-color: alpha(@red, 0.85);
+    box-shadow: 0 0 14px alpha(@red, 0.7);
+}
+
+/* -----------------------------------------------------
+ * Reproductor
+ * ----------------------------------------------------- */
+
+#mpris {
+    color: @fg;
+}
+
+#mpris.paused {
+    color: @fg-dim;
+}
+
+/* -----------------------------------------------------
+ * Workspaces
+ * La pastilla activa se estira y brilla con la misma curva
+ * (easeOutQuint) que las animaciones de ventanas de Hyprland.
  * ----------------------------------------------------- */
 
 #workspaces {
-    margin: 5px 1px 5px 1px;
-    padding: 0px 1px;
-    border-radius: 15px;
-    border: 0px;
-    font-weight: bold;
-    font-style: normal;
-    font-size: 20px;
-    color: @textcolor1;
+    padding: 0 5px;
 }
 
 #workspaces button {
-    padding: 0px 5px;
-    margin: 4px 4px;
-    border-radius: 15px;
-    border: 0px;
-    color: @textcolor3;
-    transition: all 0.3s ease-in-out;
-    min-height: 24px;
+    color: @fg-dim;
+    padding: 0 5px;
+    margin: 5px 3px;
+    min-width: 27px;
+    border-radius: 10px;
+    /* Mismo nº de paradas en todos los estados para que GTK interpole el degradado */
+    background-image: linear-gradient(45deg, alpha(@red, 0), alpha(@red-dark, 0));
+    box-shadow: none;
+    text-shadow: none;
+    transition: all 350ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-#workspaces button.active {
-    color: @textcolor1;
-    background: @workspacesbackground2;
-    border-radius: 15px;
-    min-width: 40px;
-    transition: all 0.3s ease-in-out;
+#workspaces button label {
+    font-size: 16px;
+}
+
+/* Con ventanas */
+#workspaces button:not(.empty) {
+    color: @fg;
 }
 
 #workspaces button:hover {
-    color: @textcolor1;
-    background: @workspacesbackground2;
-    border-radius: 15px;
+    color: @white;
+    background-image: linear-gradient(45deg, alpha(@red, 0.22), alpha(@red-dark, 0.22));
+    box-shadow: none;
 }
 
-/* -----------------------------------------------------
- * Tooltips
- * ----------------------------------------------------- */
-
-tooltip {
-    border-radius: 10px;
-    background-color: @backgroundlight;
-    opacity:0.8;
-    padding:20px;
-    margin:0px;
+#workspaces button.active {
+    color: @white;
+    min-width: 54px;
+    background-image: linear-gradient(45deg, @red, @red-dark);
+    box-shadow: 0 0 10px alpha(@red, 0.55);
 }
 
-tooltip label {
-    color: @textcolor2;
-}
-
-/* -----------------------------------------------------
- * Window
- * ----------------------------------------------------- */
-
-#window {
-    background: @backgroundlight;
-    margin: 10px 15px 10px 0px;
-    padding: 2px 10px 0px 10px;
-    border-radius: 12px;
-    color:@textcolor2;
-    font-size:16px;
-    font-weight:normal;
-}
-
-window#waybar.empty #window {
-    background-color:transparent;
-}
-
-/* -----------------------------------------------------
- * Taskbar
- * ----------------------------------------------------- */
-
-#taskbar {
-    background: @backgroundlight;
-    margin: 6px 15px 6px 0px;
-    padding:0px;
-    border-radius: 15px;
-    font-weight: normal;
-    font-style: normal;
-    border: 3px solid @backgroundlight;
-}
-
-#taskbar button {
-    margin:0;
-    border-radius: 15px;
-    padding: 0px 5px 0px 5px;
-}
-
-/* -----------------------------------------------------
- * Modules
- * ----------------------------------------------------- */
-
-.modules-left > widget:first-child > #workspaces {
-    margin-left: 0;
-}
-
-.modules-right > widget:last-child > #workspaces {
-    margin-right: 0;
-}
-
-/* -----------------------------------------------------
- * Custom Quicklinks
- * ----------------------------------------------------- */
-
-#custom-browser, 
-#custom-filemanager,
-#network,
-#pulseaudio,
-#battery,
-#custom-appmenu {
-    margin-right: 20px;
-    font-size: 20px;
-    font-weight: bold;
-    color: @iconcolor;
-    padding: 4px 10px 2px 10px;
-    font-size: 20px;
-}
-
-#custom-quicklink1,
-#custom-quicklink2,
-#custom-quicklink3,
-#custom-quicklink4,
-#custom-quicklink5,
-#custom-quicklink6,
-#custom-quicklink7,
-#custom-quicklink8,
-#custom-quicklink9,
-#custom-quicklink10 {
-    padding:0px;
-    margin-right: 7px;
-    font-size:20px;
-    color: @iconcolor;
-}
-
-/* -----------------------------------------------------
- * Custom Modules
- * ----------------------------------------------------- */
-
-#custom-appmenu {
-    background-color: @backgrounddark;
-    color: @textcolor1;
-    border-radius: 15px;
-    margin: 10px 10px 10px 10px;
-}
-
-/* -----------------------------------------------------
- * Custom Exit
- * ----------------------------------------------------- */
-
-#custom-exit {
-    margin: 2px 20px 0px 0px;
-    padding:0px;
-    font-size:20px;
-    color: @iconcolor;
-}
-
-/* -----------------------------------------------------
- * Hardware Group
- * ----------------------------------------------------- */
-
-#cpu, #temperature, #memory, #disk, #language {
-    background-color: @backgroundlight;
-    font-size: 20px;
-    color: @iconcolor;
-    border-radius: 15px;
-    margin: 10px 7px 10px 0px;
-    padding: 6px 10px;
-    min-height: 0;
-}
-
-/* -----------------------------------------------------
- * Clock
- * ----------------------------------------------------- */
-
-#clock {
-    background-color: @backgroundlight;
-    font-size: 20px;
-    color: @textcolor1;
-    border-radius: 15px;
-    margin: 10px 7px 10px 0px;
-}
-
-/* -----------------------------------------------------
- * Pulseaudio
- * ----------------------------------------------------- */
-
-#pulseaudio {
-    background-color: @backgroundlight;
-    font-size: 20px;
-    color: @textcolor2;
-    border-radius: 15px;
-    margin: 10px 7px 10px 0px;
-    padding: 2px 10px 4px 10px;
-    min-height: 0;
-}
-
-#pulseaudio.muted {
-    background-color: @backgrounddark;
-    color: @textcolor1;
-}
-
-/* -----------------------------------------------------
- * Network
- * ----------------------------------------------------- */
-
-#network {
-    background-color: @backgroundlight;
-    font-size: 16px;
-    color: @textcolor2;
-    border-radius: 15px;
-    margin: 10px 10px 10px 0px;
-}
-
-#network.ethernet {
-    background-color: @backgroundlight;
-    color: @textcolor2;
-}
-
-#network.wifi {
-    background-color: @backgroundlight;
-    color: @textcolor2;
-}
-
-/* -----------------------------------------------------
- * Bluetooth
- * ----------------------------------------------------- */
-
- #bluetooth, #bluetooth.on, #bluetooth.connected {
-    background-color: @backgroundlight;
-    font-size: 16px;
-    color: @textcolor2;
-    border-radius: 15px;
-    margin: 10px 15px 10px 0px;
-}
-
-#bluetooth.off {
-    background-color: transparent;
-    padding: 0px;
-    margin: 0px;
-}
-
-/* -----------------------------------------------------
- * Battery
- * ----------------------------------------------------- */
-
-#battery {
-    background-color: @backgroundlight;
-    font-size: 20px;
-    color: @textcolor2;
-    border-radius: 15px;
-    margin: 10px 7px 10px 0px;
-    padding: 2px 10px 4px 10px;
-    min-height: 0;
-}
-
-#backlight {
-    background-color: @backgroundlight;
-    font-size: 20px;
-    color: @textcolor2;
-    border-radius: 15px;
-    margin: 10px 7px 10px 0px;
-    padding: 2px 10px 4px 10px;
-    min-height: 0;
-}
-
-#battery.charging, #battery.plugged {
-    color: @textcolor2;
-    background-color: @backgroundlight;
-}
-
-@keyframes blink {
+@keyframes urgent-pulse {
     to {
-        background-color: @backgroundlight;
-        color: @textcolor2;
+        color: @white;
+        background-image: linear-gradient(45deg, alpha(@red, 0.9), alpha(@red-dark, 0.9));
+        box-shadow: 0 0 12px alpha(@red, 0.8);
     }
 }
 
+#workspaces button.urgent {
+    color: @red;
+    animation: urgent-pulse 700ms ease-in-out infinite alternate;
+}
+
+/* -----------------------------------------------------
+ * Estados de stats
+ * ----------------------------------------------------- */
+
+#cpu.warning,
+#memory.warning,
+#battery.warning:not(.charging) {
+    color: #ff8080;
+}
+
+#cpu.critical,
+#memory.critical,
+#custom-gpu.hot {
+    color: @red;
+}
+
+#custom-gpu.suspended,
+#custom-gpu.error {
+    color: @fg-dim;
+}
+
+@keyframes critical-pulse {
+    to {
+        color: @white;
+        background-color: alpha(@red, 0.55);
+        box-shadow: 0 0 10px alpha(@red, 0.8);
+    }
+}
+
+#temperature.critical,
 #battery.critical:not(.charging) {
-    background-color: #f53c3c;
-    color: @textcolor3;
-    animation-name: blink;
-    animation-duration: 0.5s;
-    animation-timing-function: linear;
-    animation-iteration-count: infinite;
-    animation-direction: alternate;
+    color: @red;
+    background-color: alpha(@red, 0.12);
+    animation: critical-pulse 800ms ease-in-out infinite alternate;
+}
+
+/* -----------------------------------------------------
+ * Controles
+ * ----------------------------------------------------- */
+
+#custom-asus-profile.quiet {
+    color: @fg-dim;
+}
+
+#custom-asus-profile.balanced {
+    color: @fg;
+}
+
+#custom-asus-profile.performance {
+    color: @red;
+    text-shadow: 0 0 6px alpha(@red, 0.8);
+}
+
+#idle_inhibitor {
+    color: @fg-dim;
+}
+
+#idle_inhibitor.activated {
+    color: @red;
+    background-color: alpha(@red, 0.14);
+    box-shadow: inset 0 0 0 1px alpha(@red, 0.5);
+}
+
+#pulseaudio.muted,
+#pulseaudio.source-muted.muted {
+    color: @fg-dim;
+}
+
+/* Cargando (solo con cargador enchufado): brillo que recorre la batería */
+@keyframes charging-sweep {
+    from { background-position: 0% 50%; }
+    to   { background-position: 100% 50%; }
+}
+
+#battery.charging {
+    color: @white;
+    background-image: linear-gradient(90deg, alpha(@red, 0) 0%, alpha(@red, 0.35) 50%, alpha(@red, 0) 100%);
+    background-size: 300% 100%;
+    animation: charging-sweep 1800ms ease-in-out infinite alternate;
+}
+
+/* -----------------------------------------------------
+ * Reloj
+ * ----------------------------------------------------- */
+
+#clock {
+    color: @fg;
+    padding: 0 16px;
+}
+
+#clock:hover {
+    color: @white;
 }
 
 /* -----------------------------------------------------
@@ -326,7 +293,7 @@ window#waybar.empty #window {
  * ----------------------------------------------------- */
 
 #tray {
-    margin:0px 20px 0px 0px;
+    padding: 0 14px;
 }
 
 #tray > .passive {
@@ -335,22 +302,96 @@ window#waybar.empty #window {
 
 #tray > .needs-attention {
     -gtk-icon-effect: highlight;
-    background-color: #eb4d4b;
-    font-size: 20px;
+    background-color: alpha(@red, 0.4);
+    border-radius: 8px;
+}
+
+/* Menús contextuales del tray */
+menu {
+    background-color: rgba(10, 10, 10, 0.95);
+    border: 1px solid alpha(@red, 0.5);
+    border-radius: 10px;
+    padding: 6px;
+}
+
+menu menuitem {
+    color: @fg;
+    padding: 6px 10px;
+    border-radius: 6px;
+    transition: background-color 150ms ease;
+}
+
+menu menuitem:hover {
+    color: @white;
+    background-color: alpha(@red, 0.75);
+}
+
+menu separator {
+    background-color: alpha(@red, 0.25);
+    min-height: 1px;
+    margin: 4px 0;
 }
 
 /* -----------------------------------------------------
- * Other
+ * Power
  * ----------------------------------------------------- */
 
-label:focus {
-    background-color: #000000;
+#custom-exit {
+    color: @red;
+    font-size: 21px;
+    padding: 0 17px 0 15px;
 }
 
-#network {
-    background-color: #2980b9;
+#custom-exit:hover {
+    color: @white;
+    border-color: @red;
+    background-color: alpha(@red, 0.85);
+    box-shadow: 0 0 14px alpha(@red, 0.7);
+}
+
+/* -----------------------------------------------------
+ * Tooltips
+ * ----------------------------------------------------- */
+
+tooltip {
+    background-color: rgba(10, 10, 10, 0.95);
+    border: 1px solid alpha(@red, 0.6);
+    border-radius: 12px;
+}
+
+tooltip label {
+    color: @fg;
+    font-weight: normal;
+    padding: 4px 6px;
+}
+
+/* -----------------------------------------------------
+ * Módulos no usados (mismo estilo si se añaden)
+ * ----------------------------------------------------- */
+
+#window,
+#network,
+#bluetooth,
+#disk,
+#language,
+#keyboard-state {
+    background-color: @bg;
+    border: 1px solid alpha(@red, 0.25);
+    border-radius: 15px;
+    margin: 6px 0;
+    padding: 0 14px;
+    color: @fg;
+}
+
+window#waybar.empty #window {
+    background-color: transparent;
+    border-color: transparent;
 }
 
 #network.disconnected {
-    background-color: #f53c3c;
+    color: @fg-dim;
+}
+
+label:focus {
+    background-color: transparent;
 }

@@ -17,10 +17,10 @@ style = "Italic"
 family = "MesloLGS NF"
 
 [window]
-opacity = 0.05
+opacity = 1.0
 
 [colors.primary]
-background = "#f20000"
+background = "#0a0a0a" # mismo negro que Waybar y wlogout
 
 [[keyboard.bindings]]
 key = "Return"

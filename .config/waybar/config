@@ -1,34 +1,30 @@
 {
-    // "layer": "top", // Waybar at top layer
-    
-    // "position": "bottom", // Waybar position (top|bottom|left|right)
-    
-    "height": 30, // Waybar height (to be removed for auto height)
-    // "width": 1280, // Waybar width
-    
-    "spacing": 4, // Gaps between modules (4px)
-    // Choose the order of the modules
+    "layer": "top",
+    "position": "top",
+
+    // Sin "height": la altura sale del CSS (islas + margen para el glow).
+    // Márgenes laterales = gaps_out de Hyprland, así las islas se alinean con las ventanas.
+    "margin-top": 4,
+    "margin-left": 20,
+    "margin-right": 20,
+
+    "spacing": 8, // Hueco entre islas
 
     // Load Modules
     "include": [
         "~/.config/waybar/modules.json"
-    ],    
+    ],
     "modules-left": [
         "custom/appmenu",
-        "backlight",
-        "group/quicklinks",
-        "hyprland/window"
+        "mpris"
     ],
     "modules-center": [
         "hyprland/workspaces"
     ],
     "modules-right": [
-        "temperature",
-        "pulseaudio",
-        "cpu", 
-        "memory",
-        "battery",
-        "clock", 
+        "group/stats",
+        "group/controls",
+        "clock",
         "tray",
         "custom/exit"
     ]

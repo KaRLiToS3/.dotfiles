@@ -18,7 +18,9 @@ hl.bind(mainMod .. " + F",              hl.dsp.exec_cmd(apps.browser))
 hl.bind(mainMod .. " + SHIFT + F",      hl.dsp.exec_cmd(apps.browser .. [[ --new-window --app="floating-browser"]]))
 
 hl.bind(mainMod .. " + D",              hl.dsp.exec_cmd(apps.fileManager))
-hl.bind(mainMod .. " + SHIFT + D",      hl.dsp.exec_cmd(apps.fileManager .. [[ --name="floating-filemanager"]]))
+hl.bind(mainMod .. " + SHIFT + D",      function() -- ver launch_floating en window_actions.lua
+    actions.launch_floating(apps.fileManager, apps.fileManagerClass, 0.7, 0.75)
+end)
 
 hl.bind(mainMod .. " + R",              hl.dsp.exec_cmd(apps.menu))
 hl.bind(mainMod .. " + SHIFT + R",      hl.dsp.exec_cmd(apps.menu .. [[ --gtk-application-id="floating-menu"]]))

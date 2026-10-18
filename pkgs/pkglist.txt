@@ -19,6 +19,8 @@ cpio
 cronie
 curl
 darktable
+dmidecode
+dnsmasq
 docker
 docker-compose
 drawing
@@ -68,9 +70,8 @@ mpv
 mtools
 nano
 nasm
+nautilus
 ncdu
-nemo
-nemo-fileroller
 neochat
 net-tools
 netctl
@@ -87,6 +88,7 @@ openvpn
 os-prober
 pacman-contrib
 pavucontrol
+perf
 pipewire-alsa
 pipewire-pulse
 power-profiles-daemon
@@ -106,6 +108,7 @@ screen
 sddm
 seahorse
 slurp
+smartmontools
 sof-firmware
 strace
 sudo
@@ -137,9 +140,11 @@ texlive-pstricks
 texlive-publishers
 texlive-xetex
 tree
+ttf-jetbrains-mono-nerd
 ttf-nerd-fonts-symbols
 udiskie
 unrar
+usbutils
 uwsm
 vim
 wev

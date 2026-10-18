@@ -95,21 +95,8 @@ hl.window_rule({
 })
 
 -- Ventanas lanzadas con los binds SUPER+SHIFT
-hl.window_rule({
-    name   = "float-filemanager-by-class",
-    match  = { class = "^(floating-filemanager)$" },
-    float  = true,
-    center = true,
-    size   = { "monitor_w*0.7", "monitor_h*0.75" },
-})
-
-hl.window_rule({
-    name   = "float-filemanager-by-title",
-    match  = { title = "^(floating-filemanager)$" },
-    float  = true,
-    center = true,
-    size   = { "monitor_w*0.7", "monitor_h*0.75" },
-})
+-- El gestor de archivos flotante (SUPER+SHIFT+D) no usa regla: es de
+-- instancia única y lo resuelve actions.launch_floating (window_actions.lua)
 
 hl.window_rule({
     name   = "float-browser",
@@ -205,12 +192,6 @@ hl.window_rule({
 })
 
 -- Terminales
-hl.window_rule({
-    name    = "terminal-opacity",
-    match   = { class = "^(Alacritty|alacritty|kitty)$" },
-    opacity = "0.9",
-})
-
 hl.window_rule({
     name   = "float-terminal",
     match  = { title = "^(floating-terminal)$" },
