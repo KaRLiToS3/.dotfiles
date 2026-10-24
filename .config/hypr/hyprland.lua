@@ -48,6 +48,10 @@ hl.env("GDK_BACKEND", "wayland,x11,*")
 hl.env("QT_QPA_PLATFORM", "wayland;xcb")
 hl.env("CLUTTER_BACKEND", "wayland")
 
+-- GTK4 renderiza con OpenGL (Intel) en vez de Vulkan: el único driver Vulkan
+-- es el de NVIDIA y despertar la dGPU retrasa ~2 s la apertura (p. ej. Nautilus)
+hl.env("GSK_RENDERER", "ngl")
+
 -- Tema Qt (gestionado por nwg-look / qt5ct / qt6ct)
 hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
 
@@ -82,7 +86,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("hyprpaper")
     hl.exec_cmd("/usr/bin/gnome-keyring-daemon --start --components=pkcs11,secrets,ssh,gpg")
     hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
-    hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP")
+    hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP GSK_RENDERER")
 
     -- xsettingsd es necesario para que apps GTK antiguas lean la config de nwg-look
     hl.exec_cmd("xsettingsd")

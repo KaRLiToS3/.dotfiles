@@ -65,7 +65,6 @@ lxappearance
 man-db
 mariadb
 maven
-metasploit
 mpv
 mtools
 nano
