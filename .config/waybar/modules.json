@@ -150,11 +150,12 @@
     "backlight": {
         "format": "<span color='#ff3333'>{icon}</span> {percent}%",
         "format-icons": ["󰃝", "󰃞", "󰃟", "󰃠"],
-        "on-scroll-up": "brightnessctl set 1%+",
-        "on-scroll-down": "brightnessctl set 1%-",
+        // -n1: el brillo no baja de 1 (con 0 el panel se queda a oscuras)
+        "on-scroll-up": "brightnessctl -n1 set 1%+",
+        "on-scroll-down": "brightnessctl -n1 set 1%-",
         "on-click": "brightnessctl set 40%",
         "tooltip": true,
-        "tooltip-format": "Brillo: {percent}%\nClick: 40% · Rueda: ajustar"
+        "tooltip-format": "Brillo: {percent}%\nClick: 40% · Rueda o +/-: ajustar"
     },
 
     // Pulseaudio
@@ -239,6 +240,13 @@
         "format": "󰐥",
         "tooltip-format": "Menú de apagado",
         "on-click": "wlogout -b 3"
+    },
+
+    // Avisa a Hyprland del :hover de los módulos para que + y - los ajusten; no pinta
+    // nada (ver hover-bridge/ y hypr/sources/waybar_dials.lua). La ruta va a dlopen
+    // tal cual: tiene que ser absoluta, sin ~
+    "cffi/hover-bridge": {
+        "module_path": "/home/Carlos/.config/waybar/hover-bridge/hover-bridge.so"
     },
 
     // -----------------------------------------------------

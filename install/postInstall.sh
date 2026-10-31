@@ -83,6 +83,9 @@ if [[ "$answer" =~ ^[Yy]$ ]]; then
 
     #Change ownership of the .dotfiles directory
     chown -R "$SUDO_USER":"$SUDO_USER" "$USER_HOME"
+
+    # Waybar's hover-bridge module is compiled, not tracked
+    sudo -u "$SUDO_USER" make -C "$USER_HOME/.dotfiles/.config/waybar/hover-bridge"
 fi
 shopt -u dotglob nullglob
 

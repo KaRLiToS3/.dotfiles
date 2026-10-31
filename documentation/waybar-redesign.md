@@ -29,6 +29,7 @@ Ficheros:
 | [`style.css`](../.config/waybar/style.css) | Tema y animaciones. Colores sacados del borde activo de Hyprland (`#ff3333 → #990000`). |
 | [`scripts/gpu.sh`](../.config/waybar/scripts/gpu.sh) | Uso/temperatura de la RTX 4070. |
 | [`scripts/asus-profile.sh`](../.config/waybar/scripts/asus-profile.sh) | Perfil de asusd. Click: `asusctl profile next`; click derecho: ROG Control Center. |
+| [`hover-bridge/`](../.config/waybar/hover-bridge/) | Módulo CFFI invisible para ajustar brillo y volumen con + y - (ver [waybar-hover-keys.md](waybar-hover-keys.md)). |
 
 Fuente: `JetBrainsMono Nerd Font Propo` (`ttf-jetbrains-mono-nerd`). La
 variante *Propo* deja los iconos con su ancho natural; los números son de ancho

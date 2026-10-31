@@ -26,6 +26,7 @@
         "group/controls",
         "clock",
         "tray",
-        "custom/exit"
+        "custom/exit",
+        "cffi/hover-bridge"
     ]
 }

@@ -44,3 +44,6 @@ secrets/
 
 #python
 __pycache__/
+
+# Compiled Waybar CFFI module (built with make)
+.config/waybar/hover-bridge/*.so

@@ -74,6 +74,7 @@ hl.env("SSH_AUTH_SOCK", (os.getenv("XDG_RUNTIME_DIR") or "/run/user/1000") .. "/
 require("sources.look_and_feel")
 require("sources.input")
 require("sources.binds")
+require("sources.waybar_dials")
 require("sources.window_rules")
 
 -------------------
