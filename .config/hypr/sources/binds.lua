@@ -32,6 +32,9 @@ hl.bind(mainMod .. " + I",              hl.dsp.exec_cmd("intellij-idea-ultimate-
 
 hl.bind(mainMod .. " + SHIFT + W",      hl.dsp.exec_cmd("killall waybar && waybar"))
 
+-- Freno de emergencia de Claude (skill desktop-live): bloquea/libera su control del escritorio
+hl.bind(mainMod .. " + escape",         hl.dsp.exec_cmd("~/.config/hypr/scripts/claude-brake.sh"))
+
 -- Capturas: al portapapeles / a archivo
 hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd([[grim -g "$(slurp)" - | wl-copy]]))
 hl.bind(mainMod .. " + CTRL + S",  hl.dsp.exec_cmd([[grim -g "$(slurp)" ~/Imágenes/screenshots/$(date +"%Y-%m-%d_%H-%M-%S").png]]))

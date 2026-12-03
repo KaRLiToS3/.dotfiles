@@ -1,0 +1,563 @@
+#!/usr/bin/python3
+"""deskctl — let Claude drive the live Hyprland session (Wayland).
+
+Read-only:   windows | shot | cursor | status
+Session:     begin [reason] | end
+Input:       click | move | drag | scroll | type | key | focus | workspace | launch
+Misc:        wait SECONDS
+
+Input commands need an active session (`begin`) and are refused while the
+brake is engaged (SUPER+Esc → ~/.config/hypr/scripts/claude-brake.sh).
+Coordinates are in the last screenshot's pixels unless --abs is given.
+"""
+
+import argparse
+import json
+import os
+import re
+import struct
+import subprocess
+import sys
+import time
+
+RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "claude-desk")
+BRAKE = os.path.join(RUNTIME, "stop")
+SESSION = os.path.join(RUNTIME, "session.json")
+LASTSHOT = os.path.join(RUNTIME, "last_shot.json")
+SHOTDIR = os.path.join(RUNTIME, "shots")
+SESSION_IDLE_TIMEOUT = 300   # seconds without input actions before begin is needed again
+COUNTDOWN = 3                # seconds of warning before taking control
+MAX_EDGE = 1568              # longest screenshot edge by default (px)
+MAX_SHOTS_KEPT = 40
+
+
+class DeskError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- helpers
+
+def run(cmd, check=True, capture=True):
+    p = subprocess.run(cmd, capture_output=capture, text=True)
+    if check and p.returncode != 0:
+        raise DeskError(f"{cmd[0]} failed ({p.returncode}): {(p.stderr or p.stdout).strip()}")
+    return p.stdout if capture else ""
+
+
+def hypr_json(what):
+    return json.loads(run(["hyprctl", what, "-j"]))
+
+
+def lua_str(s):
+    """Quote a Python string as a Lua long-bracket literal."""
+    level = 0
+    while f"]{'=' * level}]" in s:
+        level += 1
+    eq = "=" * level
+    return f"[{eq}[{s}]{eq}]"
+
+
+def dispatch(lua_expr):
+    out = run(["hyprctl", "dispatch", lua_expr]).strip()
+    if out != "ok":
+        raise DeskError(f"hyprctl dispatch {lua_expr!r}: {out}")
+
+
+def notify(msg, icon=1, ms=3000, color="0"):
+    subprocess.run(["hyprctl", "notify", str(icon), str(ms), color, msg], capture_output=True)
+
+
+def png_size(path):
+    with open(path, "rb") as f:
+        head = f.read(24)
+    return struct.unpack(">II", head[16:24])
+
+
+def load(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+
+def save(path, data):
+    os.makedirs(RUNTIME, exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(data, f)
+
+
+def brake_on():
+    return os.path.exists(BRAKE)
+
+
+def require_input_allowed():
+    if brake_on():
+        raise DeskError("BRAKE ENGAGED: the user pressed SUPER+Esc. Stop and ask the user before doing anything else. "
+                        "Only the user can release it (SUPER+Esc again).")
+    s = load(SESSION)
+    if not s:
+        raise DeskError("No active session: run `deskctl begin \"<what you are about to do>\"` first.")
+    if time.time() - s["last"] > SESSION_IDLE_TIMEOUT:
+        os.remove(SESSION)
+        raise DeskError("Session expired (idle > 5 min): run `deskctl begin ...` again.")
+    s["last"] = time.time()
+    save(SESSION, s)
+
+
+def monitors():
+    return hypr_json("monitors")
+
+
+def mon_logical(m):
+    w, h = m["width"] / m["scale"], m["height"] / m["scale"]
+    if m.get("transform", 0) % 2 == 1:
+        w, h = h, w
+    return m["x"], m["y"], round(w), round(h)
+
+
+def focused_monitor():
+    for m in monitors():
+        if m.get("focused"):
+            return m
+    return monitors()[0]
+
+
+def to_global(x, y, absolute):
+    """Map screenshot pixels (or --abs logical coords) to global logical coords."""
+    if absolute:
+        return round(x), round(y)
+    shot = load(LASTSHOT)
+    if not shot:
+        raise DeskError("No screenshot yet: take one with `deskctl shot` or pass --abs.")
+    iw, ih = shot["image_size"]
+    if not (0 <= x <= iw and 0 <= y <= ih):
+        raise DeskError(f"({x},{y}) is outside the last screenshot ({iw}x{ih}).")
+    ox, oy = shot["origin"]
+    f = shot["factor"]
+    return round(ox + x / f), round(oy + y / f)
+
+
+def in_some_monitor(gx, gy):
+    for m in monitors():
+        mx, my, mw, mh = mon_logical(m)
+        if mx <= gx < mx + mw and my <= gy < my + mh:
+            return True
+    return False
+
+
+def move_cursor(gx, gy):
+    if not in_some_monitor(gx, gy):
+        raise DeskError(f"Global point ({gx},{gy}) is not on any monitor.")
+    dispatch(f"hl.dsp.cursor.move({{ x = {gx}, y = {gy} }})")
+    time.sleep(0.04)
+
+
+def resolve_window(spec):
+    """spec: 0xADDR | class:REGEX | title:REGEX"""
+    clients = hypr_json("clients")
+    if re.fullmatch(r"(address:)?0x[0-9a-fA-F]+", spec):
+        addr = spec.split(":")[-1]
+        for c in clients:
+            if c["address"] == addr:
+                return c
+        raise DeskError(f"No window with address {addr}.")
+    m = re.fullmatch(r"(class|title):(.+)", spec)
+    if not m:
+        raise DeskError("Window spec must be 0xADDRESS, class:REGEX or title:REGEX.")
+    key, rx = m.groups()
+    hits = [c for c in clients if c["mapped"] and re.search(rx, c[key], re.I)]
+    if not hits:
+        raise DeskError(f"No window whose {key} matches /{rx}/.")
+    if len(hits) > 1:
+        hits.sort(key=lambda c: c["focusHistoryID"])  # most recently focused first
+    return hits[0]
+
+
+def focus_window(spec):
+    c = resolve_window(spec)
+    dispatch(f'hl.dsp.focus({{ window = "address:{c["address"]}" }})')
+    time.sleep(0.12)
+    active = hypr_json("activewindow")
+    if active.get("address") != c["address"]:
+        raise DeskError(f"Could not focus {c['address']} ({c['class']}).")
+    return c
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_windows(a):
+    active_ws = hypr_json("activeworkspace")
+    active = hypr_json("activewindow") or {}
+    print("monitors:")
+    for m in monitors():
+        x, y, w, h = mon_logical(m)
+        print(f"  {m['name']}  {w}x{h}+{x}+{y}  scale={m['scale']}  ws={m['activeWorkspace']['name']}"
+              f"{'  [focused]' if m.get('focused') else ''}")
+    print(f"active workspace: {active_ws['name']}")
+    print("windows (* = focused; at/size in global logical px):")
+    clients = sorted(hypr_json("clients"), key=lambda c: (c["workspace"]["id"], c["focusHistoryID"]))
+    for c in clients:
+        if not c["mapped"] and not a.all:
+            continue
+        mark = "*" if c["address"] == active.get("address") else " "
+        flags = "".join(f for f, on in (("F", c["floating"]), ("H", c["hidden"]), ("S", c.get("fullscreen", 0))) if on)
+        title = c["title"] if len(c["title"]) <= 70 else c["title"][:67] + "..."
+        print(f" {mark} {c['address']}  ws={c['workspace']['name']:<8} {c['class']:<22} "
+              f"at={c['at'][0]},{c['at'][1]} size={c['size'][0]}x{c['size'][1]} {flags:<3} {title}")
+
+
+def cmd_shot(a):
+    if a.window:
+        c = resolve_window(a.window)
+        if c["workspace"]["id"] < 0 or c["hidden"]:
+            raise DeskError("That window is hidden or on a special workspace; it may not be visible on screen.")
+        x, y = c["at"]
+        w, h = c["size"]
+        label = f"window {c['address']} ({c['class']})"
+    elif a.region:
+        try:
+            x, y, w, h = (int(v) for v in a.region.split(","))
+        except ValueError:
+            raise DeskError("--region must be X,Y,W,H in global logical px.")
+        label = f"region {x},{y} {w}x{h}"
+    else:
+        m = next((m for m in monitors() if m["name"] == a.output), None) if a.output else focused_monitor()
+        if not m:
+            raise DeskError(f"No monitor named {a.output}.")
+        x, y, w, h = mon_logical(m)
+        label = f"monitor {m['name']}"
+
+    scale = a.scale if a.scale else min(1.0, MAX_EDGE / max(w, h))
+    os.makedirs(SHOTDIR, exist_ok=True)
+    path = os.path.join(SHOTDIR, f"shot-{time.strftime('%H%M%S')}-{int(time.time() * 1000) % 1000:03d}.png")
+    if a.delay:
+        time.sleep(min(a.delay, 10))
+    run(["grim", "-g", f"{x},{y} {w}x{h}", "-s", f"{scale:.4f}", "-l", "1", path])
+    iw, ih = png_size(path)
+    factor = iw / w
+    save(LASTSHOT, {"path": path, "origin": [x, y], "factor": factor, "image_size": [iw, ih], "label": label})
+
+    if a.grid:
+        step = a.grid
+        draw = []
+        for gx in range(step, iw, step):
+            draw += ["-draw", f"line {gx},0 {gx},{ih}"]
+        for gy in range(step, ih, step):
+            draw += ["-draw", f"line 0,{gy} {iw},{gy}"]
+        labels = []
+        for gx in range(step, iw, step):
+            labels += ["-annotate", f"+{gx + 2}+12", str(gx)]
+        for gy in range(step, ih, step):
+            labels += ["-annotate", f"+2+{gy - 2}", str(gy)]
+        run(["magick", path, "-stroke", "rgba(255,0,80,0.45)", "-strokewidth", "1", *draw,
+             "-stroke", "none", "-fill", "rgb(255,0,80)", "-pointsize", "12", *labels, path])
+
+    # keep the shots folder small
+    shots = sorted(os.listdir(SHOTDIR))
+    for old in shots[:-MAX_SHOTS_KEPT]:
+        os.remove(os.path.join(SHOTDIR, old))
+
+    print(path)
+    print(f"{label}: {iw}x{ih} px image of {w}x{h}+{x}+{y} logical (1 image px = {1 / factor:.3f} logical px). "
+          f"Use image coordinates for click/move/drag/scroll.")
+
+
+def cmd_cursor(a):
+    out = run(["hyprctl", "cursorpos"]).strip()
+    gx, gy = (int(v) for v in out.split(","))
+    msg = f"global logical: {gx},{gy}"
+    shot = load(LASTSHOT)
+    if shot:
+        ox, oy = shot["origin"]
+        f = shot["factor"]
+        msg += f"  |  in last shot: {round((gx - ox) * f)},{round((gy - oy) * f)}"
+    print(msg)
+
+
+def cmd_status(a):
+    print(f"brake: {'ENGAGED (SUPER+Esc to release — user only)' if brake_on() else 'off'}")
+    s = load(SESSION)
+    if s:
+        idle = int(time.time() - s["last"])
+        state = "expired" if idle > SESSION_IDLE_TIMEOUT else "active"
+        print(f"session: {state} — {s['reason']!r} (idle {idle}s)")
+    else:
+        print("session: none")
+    shot = load(LASTSHOT)
+    print(f"last shot: {shot['path']} ({shot['label']})" if shot else "last shot: none")
+    ok = subprocess.run(["systemctl", "--user", "is-active", "--quiet", "ydotool"]).returncode == 0
+    print(f"ydotool daemon: {'running' if ok else 'NOT running (systemctl --user start ydotool)'}")
+
+
+def cmd_begin(a):
+    if brake_on():
+        raise DeskError("BRAKE ENGAGED: the user pressed SUPER+Esc. Ask the user before continuing.")
+    reason = a.reason or "usar el escritorio"
+    if not a.no_countdown:
+        notify(f"Claude va a tomar el control en {COUNTDOWN} s: {reason}  —  SUPER+Esc para frenar",
+               icon=0, ms=COUNTDOWN * 1000 + 1500, color="rgb(ff3333)")
+        end = time.time() + COUNTDOWN
+        while time.time() < end:
+            if brake_on():
+                raise DeskError("The user engaged the brake during the countdown. Stop and ask.")
+            time.sleep(0.1)
+    save(SESSION, {"reason": reason, "start": time.time(), "last": time.time()})
+    print(f"session started: {reason}")
+
+
+def cmd_end(a):
+    if os.path.exists(SESSION):
+        os.remove(SESSION)
+        notify("Claude ha terminado y te devuelve el control", icon=5, ms=2500)
+    print("session ended")
+
+
+def cmd_move(a):
+    require_input_allowed()
+    move_cursor(*to_global(a.x, a.y, a.abs))
+
+
+def cmd_click(a):
+    require_input_allowed()
+    if a.x is not None:
+        move_cursor(*to_global(a.x, a.y, a.abs))
+    btn = {"left": 0x00, "right": 0x01, "middle": 0x02}[a.button]
+    code = f"0x{0xC0 | btn:02X}"
+    args = ["ydotool", "click"]
+    if a.double:
+        args += ["-r", "2", "-D", "40"]
+    run(args + [code])
+
+
+def cmd_drag(a):
+    require_input_allowed()
+    x1, y1 = to_global(a.x1, a.y1, a.abs)
+    x2, y2 = to_global(a.x2, a.y2, a.abs)
+    move_cursor(x1, y1)
+    run(["ydotool", "click", "0x40"])          # left down
+    try:
+        steps = 12
+        for i in range(1, steps + 1):
+            if brake_on():
+                raise DeskError("BRAKE ENGAGED during drag. Stop and ask the user.")
+            move_cursor(round(x1 + (x2 - x1) * i / steps), round(y1 + (y2 - y1) * i / steps))
+            time.sleep(0.015)
+    finally:
+        run(["ydotool", "click", "0x80"])      # left up, always
+
+
+def cmd_scroll(a):
+    require_input_allowed()
+    if a.x is not None:
+        move_cursor(*to_global(a.x, a.y, a.abs))
+    dx, dy = {"up": (0, 1), "down": (0, -1), "left": (-1, 0), "right": (1, 0)}[a.direction]
+    for _ in range(max(1, min(a.amount, 50))):   # one event per notch: apps count events, not deltas
+        if brake_on():
+            raise DeskError("BRAKE ENGAGED. Stop and ask the user.")
+        run(["ydotool", "mousemove", "-w", "--", str(dx), str(dy)])
+        time.sleep(0.02)
+
+
+def cmd_type(a):
+    require_input_allowed()
+    if a.window:
+        focus_window(a.window)
+    text = a.text if a.text is not None else sys.stdin.read()
+    run(["wtype", "-d", str(a.delay), "--", text])
+
+
+KEY_ALIASES = {
+    "enter": "Return", "return": "Return", "esc": "Escape", "escape": "Escape", "tab": "Tab",
+    "backspace": "BackSpace", "bksp": "BackSpace", "del": "Delete", "delete": "Delete", "ins": "Insert",
+    "insert": "Insert", "space": "space", "up": "Up", "down": "Down", "left": "Left", "right": "Right",
+    "home": "Home", "end": "End", "pgup": "Prior", "pageup": "Prior", "pgdn": "Next", "pagedown": "Next",
+    "menu": "Menu", "print": "Print",
+}
+MOD_ALIASES = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift", "alt": "alt", "altgr": "altgr",
+               "super": "logo", "win": "logo", "logo": "logo", "meta": "logo"}
+HL_MODS = {"ctrl": "CTRL", "shift": "SHIFT", "alt": "ALT", "altgr": "MOD5", "logo": "SUPER"}
+
+
+def parse_combo(combo):
+    parts = combo.split("+")
+    if combo.endswith("++"):          # e.g. ctrl++  (the plus key)
+        parts = parts[:-2] + ["plus"]
+    *mods, key = parts
+    for m in mods:
+        if m.lower() not in MOD_ALIASES:
+            raise DeskError(f"Unknown modifier {m!r} in {combo!r}")
+    mods = [MOD_ALIASES[m.lower()] for m in mods]
+    if re.fullmatch(r"[fF]\d{1,2}", key):
+        key = key.upper()
+    elif key.lower() in KEY_ALIASES:
+        key = KEY_ALIASES[key.lower()]
+    elif len(key) == 1 and mods:
+        key = key.lower()
+    return mods, key
+
+
+def cmd_key(a):
+    require_input_allowed()
+    if a.window and a.send:
+        raise DeskError("Use either --window (focus, then press) or --send (no focus change), not both.")
+    if a.window:
+        focus_window(a.window)
+    for i, combo in enumerate(a.combos):
+        if brake_on():
+            raise DeskError("BRAKE ENGAGED. Stop and ask the user.")
+        mods, key = parse_combo(combo)
+        if a.send:
+            c = resolve_window(a.send)
+            hl_mods = " ".join(HL_MODS[m] for m in mods)
+            dispatch(f'hl.dsp.send_shortcut({{ mods = {lua_str(hl_mods)}, key = {lua_str(key)}, '
+                     f'window = "address:{c["address"]}" }})')
+        else:
+            args = ["wtype"]
+            for m in mods:
+                args += ["-M", m]
+            args += ["-k", key]
+            for m in reversed(mods):
+                args += ["-m", m]
+            run(args)
+        if i < len(a.combos) - 1:
+            time.sleep(0.05)
+
+
+def cmd_focus(a):
+    require_input_allowed()
+    c = focus_window(a.window)
+    print(f"focused {c['address']} ({c['class']}: {c['title'][:60]})")
+
+
+def cmd_workspace(a):
+    require_input_allowed()
+    ws = a.ws if not a.ws.lstrip("-").isdigit() else int(a.ws)
+    dispatch(f"hl.dsp.focus({{ workspace = {ws if isinstance(ws, int) else lua_str(ws)} }})")
+
+
+def cmd_launch(a):
+    require_input_allowed()
+    before = {c["address"] for c in hypr_json("clients")}
+    dispatch(f"hl.dsp.exec_cmd({lua_str(a.command)})")
+    if a.wait:
+        deadline = time.time() + min(a.wait, 20)
+        while time.time() < deadline:
+            new = [c for c in hypr_json("clients") if c["address"] not in before and c["mapped"]]
+            if new:
+                c = new[0]
+                print(f"new window {c['address']} ({c['class']}: {c['title'][:60]})")
+                return
+            time.sleep(0.25)
+        print("launched; no new window appeared within the wait time")
+    else:
+        print("launched")
+
+
+def cmd_wait(a):
+    time.sleep(max(0, min(a.seconds, 10)))
+
+
+# ---------------------------------------------------------------- CLI
+
+def main():
+    p = argparse.ArgumentParser(prog="deskctl", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("windows", help="list monitors and windows")
+    s.add_argument("--all", action="store_true", help="include unmapped windows")
+    s.set_defaults(fn=cmd_windows)
+
+    s = sub.add_parser("shot", help="screenshot (focused monitor by default)")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--window", help="0xADDR | class:RE | title:RE")
+    g.add_argument("--output", help="monitor name, e.g. eDP-1")
+    g.add_argument("--region", help="X,Y,W,H in global logical px (zoom)")
+    s.add_argument("--scale", type=float, help=f"image scale (default: fit longest edge to {MAX_EDGE}px)")
+    s.add_argument("--grid", type=int, nargs="?", const=100, help="overlay a labelled grid every N image px")
+    s.add_argument("--delay", type=float, help="wait N seconds before capturing")
+    s.set_defaults(fn=cmd_shot)
+
+    s = sub.add_parser("cursor", help="print cursor position")
+    s.set_defaults(fn=cmd_cursor)
+    s = sub.add_parser("status", help="brake / session / daemon status")
+    s.set_defaults(fn=cmd_status)
+
+    s = sub.add_parser("begin", help="announce and start a control session")
+    s.add_argument("reason", nargs="?", help="short description shown to the user")
+    s.add_argument("--no-countdown", action="store_true", help="skip the 3 s warning (only if the user asked)")
+    s.set_defaults(fn=cmd_begin)
+    s = sub.add_parser("end", help="end the control session")
+    s.set_defaults(fn=cmd_end)
+
+    def xy(sp, optional=False):
+        sp.add_argument("x", type=float, nargs="?" if optional else None)
+        sp.add_argument("y", type=float, nargs="?" if optional else None)
+        sp.add_argument("--abs", action="store_true", help="coordinates are global logical px, not screenshot px")
+
+    s = sub.add_parser("move", help="move the pointer (hover)")
+    xy(s)
+    s.set_defaults(fn=cmd_move)
+
+    s = sub.add_parser("click", help="click at X Y (or where the pointer is)")
+    xy(s, optional=True)
+    s.add_argument("--button", choices=["left", "right", "middle"], default="left")
+    s.add_argument("--right", dest="button", action="store_const", const="right")
+    s.add_argument("--middle", dest="button", action="store_const", const="middle")
+    s.add_argument("--double", action="store_true")
+    s.set_defaults(fn=cmd_click)
+
+    s = sub.add_parser("drag", help="left-drag from X1 Y1 to X2 Y2")
+    for n in ("x1", "y1", "x2", "y2"):
+        s.add_argument(n, type=float)
+    s.add_argument("--abs", action="store_true")
+    s.set_defaults(fn=cmd_drag)
+
+    s = sub.add_parser("scroll", help="scroll wheel, optionally at X Y")
+    s.add_argument("direction", choices=["up", "down", "left", "right"])
+    s.add_argument("amount", type=int, nargs="?", default=3)
+    s.add_argument("--at", nargs=2, type=float, metavar=("X", "Y"))
+    s.add_argument("--abs", action="store_true")
+    s.set_defaults(fn=lambda a: (setattr(a, "x", a.at[0] if a.at else None),
+                                 setattr(a, "y", a.at[1] if a.at else None), cmd_scroll(a)))
+
+    s = sub.add_parser("type", help="type text into the focused window (stdin if no text)")
+    s.add_argument("text", nargs="?")
+    s.add_argument("--window", help="focus this window first (0xADDR | class:RE | title:RE)")
+    s.add_argument("--delay", type=int, default=4, help="ms between keystrokes")
+    s.set_defaults(fn=cmd_type)
+
+    s = sub.add_parser("key", help="press key combos, e.g. ctrl+s Return alt+F4")
+    s.add_argument("combos", nargs="+")
+    s.add_argument("--window", help="focus this window first")
+    s.add_argument("--send", metavar="WINDOW", help="send to this window WITHOUT focusing it (Hyprland send_shortcut)")
+    s.set_defaults(fn=cmd_key)
+
+    s = sub.add_parser("focus", help="focus a window")
+    s.add_argument("window", help="0xADDR | class:RE | title:RE")
+    s.set_defaults(fn=cmd_focus)
+
+    s = sub.add_parser("workspace", help="switch workspace")
+    s.add_argument("ws")
+    s.set_defaults(fn=cmd_workspace)
+
+    s = sub.add_parser("launch", help="launch a command through Hyprland")
+    s.add_argument("command")
+    s.add_argument("--wait", type=float, nargs="?", const=8, help="wait up to N s for its window")
+    s.set_defaults(fn=cmd_launch)
+
+    s = sub.add_parser("wait", help="sleep up to 10 s")
+    s.add_argument("seconds", type=float)
+    s.set_defaults(fn=cmd_wait)
+
+    a = p.parse_args()
+    try:
+        a.fn(a)
+    except DeskError as e:
+        print(f"deskctl: {e}", file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

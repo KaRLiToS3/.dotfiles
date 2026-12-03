@@ -49,6 +49,7 @@ hyprland
 hyprland-protocols
 hyprpaper
 i2c-tools
+imagemagick
 imwheel
 inter-font
 kicad
@@ -87,6 +88,7 @@ noto-fonts-extra
 ntfs-3g
 nvidia-open-dkms
 nwg-look
+openbox
 openssh
 openvpn
 os-prober
@@ -165,11 +167,16 @@ wget
 wireplumber
 wireshark-qt
 wl-clipboard
+wtype
+x11vnc
+xclip
 xdg-desktop-portal-gtk
 xdg-desktop-portal-hyprland
 xdg-user-dirs
 xdg-utils
 xdotool
+xorg-server-xvfb
+ydotool
 zip
 zsh
 zsh-completions
