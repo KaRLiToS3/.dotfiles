@@ -1,3 +1,5 @@
+adobe-source-sans-fonts
+adobe-source-serif-fonts
 alacritty
 alsa-firmware
 alsa-tools
@@ -48,6 +50,7 @@ hyprland-protocols
 hyprpaper
 i2c-tools
 imwheel
+inter-font
 kicad
 kicad-library
 kicad-library-3d
@@ -78,7 +81,9 @@ network-manager-applet
 networkmanager
 nmap
 noto-fonts
+noto-fonts-cjk
 noto-fonts-emoji
+noto-fonts-extra
 ntfs-3g
 nvidia-open-dkms
 nwg-look
@@ -139,8 +144,16 @@ texlive-pstricks
 texlive-publishers
 texlive-xetex
 tree
+ttf-caladea
+ttf-carlito
+ttf-dejavu
+ttf-fira-code
+ttf-fira-sans
+ttf-ibm-plex
 ttf-jetbrains-mono-nerd
+ttf-liberation
 ttf-nerd-fonts-symbols
+ttf-roboto
 udiskie
 unrar
 usbutils
