@@ -6,7 +6,6 @@ i386-elf-gcc
 intellij-idea-ultimate-edition
 nautilus-open-any-terminal
 neofetch
-realvnc-vnc-viewer
 shell-color-scripts-git
 supergfxctl
 visual-studio-code-bin

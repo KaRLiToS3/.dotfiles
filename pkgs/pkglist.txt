@@ -145,6 +145,7 @@ texlive-plaingeneric
 texlive-pstricks
 texlive-publishers
 texlive-xetex
+tigervnc
 tree
 ttf-caladea
 ttf-carlito

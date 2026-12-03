@@ -1,0 +1,660 @@
+#!/usr/bin/python3
+"""vdesk — a private virtual X11 desktop for Claude, running beside the user's Hyprland session.
+
+Xvfb + openbox + its own D-Bus session bus, managed as systemd --user transient units in
+a slice, so `stop` kills everything. Input goes only to the virtual display (xdotool), so
+the user keeps working undisturbed. The user can watch it with a TigerVNC viewer that lives
+in Hyprland's special workspace "claude" (SUPER+O), view-only by default.
+
+Lifecycle:   start [--size WxH] | stop | status | view [--interactive] [--show] | unview
+Read-only:   windows | shot | cursor | clip get | logs [UNIT]
+Input:       launch | focus | click | move | drag | scroll | type | key | clip set
+Misc:        wait SECONDS
+
+Coordinates are pixels of the last screenshot unless --abs (virtual-screen px).
+Use -d/--display N (or VDESK_DISPLAY) to run several independent desktops (default 99).
+"""
+
+import argparse
+import json
+import os
+import re
+import secrets
+import shutil
+import struct
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+XDG_RUNTIME = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+BRAKE = os.path.join(XDG_RUNTIME, "claude-desk", "stop")   # shared with desktop-live (SUPER+Esc)
+DATA = os.path.join(HOME, ".local", "share", "claude-vdesk")
+DEFAULT_SIZE = "auto"          # = usable area of the focused Hyprland monitor, so the viewer fills it 1:1
+FALLBACK_SIZE = "1536x960"
+MAX_EDGE = 1568
+MAX_SHOTS_KEPT = 40
+
+APP_ENV = {
+    "GDK_BACKEND": "x11", "QT_QPA_PLATFORM": "xcb", "SDL_VIDEODRIVER": "x11", "CLUTTER_BACKEND": "x11",
+    "MOZ_ENABLE_WAYLAND": "0", "ELECTRON_OZONE_PLATFORM_HINT": "x11", "OZONE_PLATFORM": "x11",
+    "XDG_SESSION_TYPE": "x11", "NO_AT_BRIDGE": "1",
+}
+
+
+class VError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- context
+
+class Ctx:
+    def __init__(self, num):
+        self.num = int(num)
+        self.display = f":{self.num}"
+        self.slice = f"claudevdesk{self.num}.slice"
+        self.prefix = f"claudevdesk{self.num}"
+        self.run_dir = os.path.join(XDG_RUNTIME, f"claude-vdesk-{self.num}")
+        self.shots = os.path.join(self.run_dir, "shots")
+        self.lastshot = os.path.join(self.run_dir, "last_shot.json")
+        self.state = os.path.join(self.run_dir, "state.json")
+        self.bus = os.path.join(self.run_dir, "bus")
+        self.vncpass = os.path.join(self.run_dir, "vncpass")
+        self.port = 5900 + self.num
+        self.xsock = f"/tmp/.X11-unix/X{self.num}"
+
+    def env(self, extra=None):
+        e = dict(os.environ)
+        e["DISPLAY"] = self.display
+        e["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={self.bus}"
+        e.pop("WAYLAND_DISPLAY", None)
+        if extra:
+            e.update(extra)
+        return e
+
+
+# ---------------------------------------------------------------- helpers
+
+def run(cmd, check=True, env=None, input_text=None):
+    p = subprocess.run(cmd, capture_output=True, text=True, env=env, input=input_text)
+    if check and p.returncode != 0:
+        raise VError(f"{cmd[0]} failed ({p.returncode}): {(p.stderr or p.stdout).strip()}")
+    return p.stdout
+
+
+def x(ctx, *cmd, check=True, input_text=None):
+    return run(list(cmd), check=check, env=ctx.env(), input_text=input_text)
+
+
+def load(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(data, f)
+
+
+def png_size(path):
+    with open(path, "rb") as f:
+        head = f.read(24)
+    return struct.unpack(">II", head[16:24])
+
+
+def unit_active(name):
+    return subprocess.run(["systemctl", "--user", "is-active", "--quiet", name]).returncode == 0
+
+
+def systemd_run(ctx, unit, cmd, env=None, wd=HOME):
+    args = ["systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}", f"--slice={ctx.slice}",
+            f"--working-directory={wd}"]
+    for k, v in (env or {}).items():
+        args.append(f"--setenv={k}={v}")
+    # the user manager's environment carries the Hyprland session's WAYLAND_DISPLAY: drop it so
+    # nothing started here talks to (or refuses to run because of) the real Wayland session
+    run(args + ["--", "env", "-u", "WAYLAND_DISPLAY", "-u", "HYPRLAND_INSTANCE_SIGNATURE"] + cmd)
+
+
+def running(ctx):
+    return unit_active(f"{ctx.prefix}-xvfb.service") and os.path.exists(ctx.xsock)
+
+
+def require_running(ctx):
+    if not running(ctx):
+        raise VError(f"Virtual desktop {ctx.display} is not running: `vdesk start` first.")
+
+
+def require_input(ctx):
+    require_running(ctx)
+    if os.path.exists(BRAKE):
+        raise VError("BRAKE ENGAGED: the user pressed SUPER+Esc. Stop and ask the user before doing anything else. "
+                     "Only the user can release it.")
+
+
+def screen_size(ctx):
+    out = x(ctx, "xdotool", "getdisplaygeometry").split()
+    return int(out[0]), int(out[1])
+
+
+def to_screen(ctx, px, py, absolute):
+    if absolute:
+        gx, gy = round(px), round(py)
+    else:
+        shot = load(ctx.lastshot)
+        if not shot:
+            raise VError("No screenshot yet: `vdesk shot` first, or pass --abs.")
+        iw, ih = shot["image_size"]
+        if not (0 <= px <= iw and 0 <= py <= ih):
+            raise VError(f"({px},{py}) is outside the last screenshot ({iw}x{ih}).")
+        ox, oy = shot["origin"]
+        gx, gy = round(ox + px / shot["factor"]), round(oy + py / shot["factor"])
+    w, h = screen_size(ctx)
+    if not (0 <= gx < w and 0 <= gy < h):
+        raise VError(f"Point ({gx},{gy}) is outside the virtual screen ({w}x{h}).")
+    return gx, gy
+
+
+def client_ids(ctx):
+    out = x(ctx, "xprop", "-root", "_NET_CLIENT_LIST", check=False)
+    return re.findall(r"0x[0-9a-f]+", out.split("#", 1)[1]) if "#" in out else []
+
+
+def active_id(ctx):
+    out = x(ctx, "xprop", "-root", "_NET_ACTIVE_WINDOW", check=False)
+    m = re.search(r"0x[0-9a-f]+", out.split("#", 1)[1]) if "#" in out else None
+    return m.group(0) if m and int(m.group(0), 16) else None
+
+
+def win_info(ctx, wid):
+    props = x(ctx, "xprop", "-id", wid, "WM_CLASS", "_NET_WM_NAME", "WM_NAME", "_NET_WM_STATE", check=False)
+    cls = re.search(r'WM_CLASS\(STRING\) = "([^"]*)", "([^"]*)"', props)
+    name = re.search(r'_NET_WM_NAME\(UTF8_STRING\) = "(.*)"', props) or re.search(r'WM_NAME\(\w+\) = "(.*)"', props)
+    geo = dict(re.findall(r"(\w+)=(\d+)", x(ctx, "xdotool", "getwindowgeometry", "--shell", wid, check=False)))
+    return {
+        "id": wid,
+        "class": cls.group(2) if cls else "?",
+        "title": name.group(1) if name else "",
+        "at": [int(geo.get("X", 0)), int(geo.get("Y", 0))],
+        "size": [int(geo.get("WIDTH", 0)), int(geo.get("HEIGHT", 0))],
+        "hidden": "_NET_WM_STATE_HIDDEN" in props,
+    }
+
+
+def windows(ctx):
+    return [win_info(ctx, w) for w in client_ids(ctx)]
+
+
+def resolve_window(ctx, spec):
+    wins = windows(ctx)
+    if re.fullmatch(r"0x[0-9a-fA-F]+", spec):
+        for w in wins:
+            if int(w["id"], 16) == int(spec, 16):
+                return w
+        raise VError(f"No window {spec} on {ctx.display}.")
+    m = re.fullmatch(r"(class|title):(.+)", spec)
+    if not m:
+        raise VError("Window spec must be 0xID, class:REGEX or title:REGEX.")
+    key, rx = m.groups()
+    hits = [w for w in wins if re.search(rx, w[key], re.I)]
+    if not hits:
+        raise VError(f"No window whose {key} matches /{rx}/ on {ctx.display}.")
+    act = active_id(ctx)
+    hits.sort(key=lambda w: w["id"] != act)   # prefer the active one, else the newest listed last
+    return hits[0] if hits[0]["id"] == act else hits[-1]
+
+
+def focus(ctx, spec):
+    w = resolve_window(ctx, spec)
+    x(ctx, "xdotool", "windowactivate", "--sync", w["id"], check=False)
+    time.sleep(0.1)
+    if active_id(ctx) is None or int(active_id(ctx), 16) != int(w["id"], 16):
+        x(ctx, "xdotool", "windowfocus", "--sync", w["id"], check=False)
+    return w
+
+
+def move(ctx, gx, gy):
+    x(ctx, "xdotool", "mousemove", "--sync", str(gx), str(gy))
+
+
+# ---------------------------------------------------------------- lifecycle
+
+def auto_size():
+    """Usable area of the focused monitor (minus Waybar etc.): the size the viewer gets as the
+    only tiled window of special:claude, so the remote desktop shows 1:1 with no black borders."""
+    try:
+        mons = json.loads(run(["hyprctl", "monitors", "-j"]))
+        m = next((m for m in mons if m.get("focused")), mons[0])
+        w, h = m["width"] / m["scale"], m["height"] / m["scale"]
+        if m.get("transform", 0) % 2 == 1:
+            w, h = h, w
+        left, top, right, bottom = m.get("reserved", [0, 0, 0, 0])
+        w, h = int(w - left - right), int(h - top - bottom)
+        return f"{w - w % 2}x{h - h % 2}"
+    except Exception:
+        return FALLBACK_SIZE
+
+
+def cmd_start(ctx, a):
+    if running(ctx):
+        print(f"already running on {ctx.display}")
+        return cmd_status(ctx, a)
+    if os.path.exists(ctx.xsock) or os.path.exists(f"/tmp/.X{ctx.num}-lock"):
+        raise VError(f"Display {ctx.display} is taken by something else; use -d N with another number.")
+    if a.size == "auto":
+        a.size = auto_size()
+    if not re.fullmatch(r"\d{3,4}x\d{3,4}", a.size):
+        raise VError("--size must be auto or look like 1536x960")
+    subprocess.run(["systemctl", "--user", "reset-failed", f"{ctx.prefix}-*"], capture_output=True)
+    shutil.rmtree(ctx.run_dir, ignore_errors=True)
+    os.makedirs(ctx.shots, exist_ok=True)
+
+    systemd_run(ctx, f"{ctx.prefix}-xvfb", ["Xvfb", ctx.display, "-screen", "0", f"{a.size}x24",
+                                             "-nolisten", "tcp", "-dpi", "96", "+extension", "RANDR"])
+    for _ in range(50):
+        if os.path.exists(ctx.xsock):
+            break
+        time.sleep(0.1)
+    else:
+        raise VError(f"Xvfb did not come up; see `journalctl --user -u {ctx.prefix}-xvfb`.")
+
+    systemd_run(ctx, f"{ctx.prefix}-dbus", ["dbus-daemon", "--session", "--nofork", "--nopidfile",
+                                             f"--address=unix:path={ctx.bus}"])
+    for _ in range(30):
+        if os.path.exists(ctx.bus):
+            break
+        time.sleep(0.1)
+
+    x(ctx, "setxkbmap", "-layout", a.layout, check=False)
+    base_env = {"DISPLAY": ctx.display, "DBUS_SESSION_BUS_ADDRESS": f"unix:path={ctx.bus}", **APP_ENV}
+    systemd_run(ctx, f"{ctx.prefix}-openbox", ["openbox"], env=base_env)
+
+    pw = secrets.token_hex(4)                       # VNC passwords are max 8 chars
+    run(["x11vnc", "-storepasswd", pw, ctx.vncpass])
+    os.chmod(ctx.vncpass, 0o600)
+    systemd_run(ctx, f"{ctx.prefix}-vnc", ["x11vnc", "-display", ctx.display, "-localhost", "-rfbport", str(ctx.port),
+                                            "-rfbauth", ctx.vncpass, "-forever", "-shared", "-noxdamage",
+                                            "-quiet"], env={"DISPLAY": ctx.display, "XDG_SESSION_TYPE": "x11"})
+    for _ in range(30):
+        if "0x" in x(ctx, "xprop", "-root", "_NET_SUPPORTING_WM_CHECK", check=False):   # openbox ready
+            break
+        time.sleep(0.1)
+    save(ctx.state, {"size": a.size, "started": time.time()})
+    print(f"virtual desktop {ctx.display} up: {a.size}, VNC 127.0.0.1:{ctx.port} (password-protected), "
+          f"slice {ctx.slice}")
+    if a.view:
+        cmd_view(ctx, argparse.Namespace(interactive=False, show=False))
+
+
+def viewer_pattern(ctx):
+    return f"vncviewer.*127.0.0.1::{ctx.port}"
+
+
+def cmd_stop(ctx, a):
+    subprocess.run(["pkill", "-f", viewer_pattern(ctx)], capture_output=True)
+    subprocess.run(["systemctl", "--user", "stop", ctx.slice], capture_output=True)
+    subprocess.run(["systemctl", "--user", "reset-failed", f"{ctx.prefix}-*"], capture_output=True)
+    print(f"virtual desktop {ctx.display} stopped (profiles in {DATA} kept)")
+
+
+def cmd_status(ctx, a):
+    st = load(ctx.state)
+    print(f"display {ctx.display}: {'running' if running(ctx) else 'stopped'}" + (f"  size {st['size']}" if st else ""))
+    if not running(ctx):
+        return
+    units = run(["systemctl", "--user", "list-units", "--plain", "--no-legend", f"{ctx.prefix}-*"], check=False)
+    for line in units.splitlines():
+        parts = line.split()
+        if parts:
+            print(f"  {parts[0]:<40} {parts[2]}/{parts[3]}")
+    viewer = subprocess.run(["pgrep", "-f", viewer_pattern(ctx)], capture_output=True).returncode == 0
+    print(f"viewer: {'open (SUPER+O to show/hide)' if viewer else 'closed (`vdesk view`)'}")
+    print(f"brake: {'ENGAGED' if os.path.exists(BRAKE) else 'off'}")
+
+
+def cmd_view(ctx, a):
+    require_running(ctx)
+    subprocess.run(["pkill", "-f", viewer_pattern(ctx)], capture_output=True)
+    time.sleep(0.2)
+    opts = "" if a.interactive else "-ViewOnly "
+    cmd = (f"vncviewer {opts}-passwd {ctx.vncpass} -RemoteResize=0 -Shared "
+           f"127.0.0.1::{ctx.port}")
+    rules = '{ workspace = "special:claude silent" }'
+    out = run(["hyprctl", "dispatch", f"hl.dsp.exec_cmd([[{cmd}]], {rules})"]).strip()
+    if out != "ok":
+        raise VError(f"could not start viewer: {out}")
+    if a.show:
+        run(["hyprctl", "dispatch", 'hl.dsp.workspace.toggle_special("claude")'])
+    print(f"viewer started ({'interactive' if a.interactive else 'view-only'}) in special workspace 'claude' — "
+          f"SUPER+O to show/hide")
+
+
+def cmd_unview(ctx, a):
+    subprocess.run(["pkill", "-f", viewer_pattern(ctx)], capture_output=True)
+    print("viewer closed")
+
+
+def cmd_logs(ctx, a):
+    unit = a.unit or f"{ctx.prefix}-*"
+    print(run(["journalctl", "--user", "-u", unit, "-n", str(a.lines), "--no-pager", "-o", "cat"], check=False))
+
+
+# ---------------------------------------------------------------- read-only
+
+def cmd_windows(ctx, a):
+    require_running(ctx)
+    w, h = screen_size(ctx)
+    act = active_id(ctx)
+    print(f"virtual screen {ctx.display}: {w}x{h}")
+    print("windows (* = focused; at/size in virtual-screen px):")
+    for win in windows(ctx):
+        mark = "*" if act and int(act, 16) == int(win["id"], 16) else " "
+        title = win["title"] if len(win["title"]) <= 70 else win["title"][:67] + "..."
+        print(f" {mark} {win['id']:<11} {win['class']:<22} at={win['at'][0]},{win['at'][1]} "
+              f"size={win['size'][0]}x{win['size'][1]} {'H' if win['hidden'] else ' '} {title}")
+    units = run(["systemctl", "--user", "list-units", "--plain", "--no-legend", f"{ctx.prefix}-app-*"], check=False)
+    apps = [l.split()[0] for l in units.splitlines() if l.strip()]
+    if apps:
+        print("launched app units: " + ", ".join(apps))
+
+
+def cmd_shot(ctx, a):
+    require_running(ctx)
+    sw, sh = screen_size(ctx)
+    if a.window:
+        win = resolve_window(ctx, a.window)
+        gx, gy = win["at"]
+        w, h = win["size"]
+        label = f"window {win['id']} ({win['class']})"
+    elif a.region:
+        try:
+            gx, gy, w, h = (int(v) for v in a.region.split(","))
+        except ValueError:
+            raise VError("--region must be X,Y,W,H in virtual-screen px.")
+        label = f"region {gx},{gy} {w}x{h}"
+    else:
+        gx, gy, w, h = 0, 0, sw, sh
+        label = f"screen {ctx.display}"
+    gx, gy = max(0, gx), max(0, gy)
+    w, h = min(w, sw - gx), min(h, sh - gy)
+    scale = a.scale if a.scale else min(1.0, MAX_EDGE / max(w, h))
+    if a.delay:
+        time.sleep(min(a.delay, 10))
+    os.makedirs(ctx.shots, exist_ok=True)
+    path = os.path.join(ctx.shots, f"shot-{time.strftime('%H%M%S')}-{int(time.time() * 1000) % 1000:03d}.png")
+    cmd = ["magick", "import", "-silent", "-display", ctx.display, "-window", "root",
+           "-crop", f"{w}x{h}+{gx}+{gy}", "+repage"]
+    if scale != 1.0:
+        cmd += ["-resize", f"{round(w * scale)}x{round(h * scale)}!"]
+    x(ctx, *cmd, path)
+    iw, ih = png_size(path)
+    save(ctx.lastshot, {"path": path, "origin": [gx, gy], "factor": iw / w, "image_size": [iw, ih], "label": label})
+
+    if a.grid:
+        step, draw, labels = a.grid, [], []
+        for v in range(step, iw, step):
+            draw += ["-draw", f"line {v},0 {v},{ih}"]
+            labels += ["-annotate", f"+{v + 2}+12", str(v)]
+        for v in range(step, ih, step):
+            draw += ["-draw", f"line 0,{v} {iw},{v}"]
+            labels += ["-annotate", f"+2+{v - 2}", str(v)]
+        run(["magick", path, "-stroke", "rgba(255,0,80,0.45)", "-strokewidth", "1", *draw,
+             "-stroke", "none", "-fill", "rgb(255,0,80)", "-pointsize", "12", *labels, path])
+
+    for old in sorted(os.listdir(ctx.shots))[:-MAX_SHOTS_KEPT]:
+        os.remove(os.path.join(ctx.shots, old))
+    print(path)
+    print(f"{label}: {iw}x{ih} px image of {w}x{h}+{gx}+{gy} (1 image px = {w / iw:.3f} screen px). "
+          f"Use image coordinates for click/move/drag/scroll.")
+
+
+def cmd_cursor(ctx, a):
+    require_running(ctx)
+    loc = dict(re.findall(r"(\w+)=(\d+)", x(ctx, "xdotool", "getmouselocation", "--shell")))
+    gx, gy = int(loc["X"]), int(loc["Y"])
+    msg = f"screen: {gx},{gy}"
+    shot = load(ctx.lastshot)
+    if shot:
+        ox, oy = shot["origin"]
+        msg += f"  |  in last shot: {round((gx - ox) * shot['factor'])},{round((gy - oy) * shot['factor'])}"
+    print(msg)
+
+
+def cmd_clip(ctx, a):
+    if a.action == "get":
+        require_running(ctx)
+        print(x(ctx, "xclip", "-selection", "clipboard", "-o", check=False), end="")
+    else:
+        require_input(ctx)
+        text = a.text if a.text is not None else sys.stdin.read()
+        # xclip forks to serve the selection; detach it from our pipes
+        subprocess.Popen(["xclip", "-selection", "clipboard", "-i"], env=ctx.env(), stdin=subprocess.PIPE,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True).communicate(text.encode())
+        print(f"clipboard of {ctx.display} set ({len(text)} chars)")
+
+
+# ---------------------------------------------------------------- input
+
+def cmd_launch(ctx, a):
+    require_input(ctx)
+    before = set(client_ids(ctx))
+    slug = re.sub(r"[^a-z0-9]+", "-", os.path.basename(a.command.split()[0]).lower()).strip("-")[:20] or "app"
+    unit = f"{ctx.prefix}-app-{slug}-{int(time.time() * 1000) % 100000}"
+    env = {"DISPLAY": ctx.display, "DBUS_SESSION_BUS_ADDRESS": f"unix:path={ctx.bus}", **APP_ENV}
+    if a.profile:
+        home = os.path.join(DATA, "profiles", a.profile)
+        for sub in ("config", "cache", "data", "state"):
+            os.makedirs(os.path.join(home, sub), exist_ok=True)
+        env.update({"XDG_CONFIG_HOME": f"{home}/config", "XDG_CACHE_HOME": f"{home}/cache",
+                    "XDG_DATA_HOME": f"{home}/data", "XDG_STATE_HOME": f"{home}/state"})
+    systemd_run(ctx, unit, ["sh", "-c", a.command], env=env, wd=a.cwd or HOME)
+    deadline = time.time() + (a.wait if a.wait is not None else 10)
+    while time.time() < deadline:
+        new = [w for w in client_ids(ctx) if w not in before]
+        if new:
+            win = win_info(ctx, new[-1])
+            print(f"unit {unit}\nnew window {win['id']} ({win['class']}: {win['title'][:60]})")
+            return
+        if not unit_active(unit):
+            out = run(["journalctl", "--user", "-u", unit, "-n", "15", "--no-pager", "-o", "cat"], check=False)
+            raise VError(f"{unit} exited without opening a window on {ctx.display}. It may have handed off to an "
+                         f"instance already running in the user's session (try --profile NAME). Log:\n{out}")
+        time.sleep(0.25)
+    print(f"unit {unit}\nno new window yet (check `vdesk windows` / `vdesk logs {unit}`)")
+
+
+def cmd_focus(ctx, a):
+    require_input(ctx)
+    w = focus(ctx, a.window)
+    print(f"focused {w['id']} ({w['class']}: {w['title'][:60]})")
+
+
+def cmd_move(ctx, a):
+    require_input(ctx)
+    move(ctx, *to_screen(ctx, a.x, a.y, a.abs))
+
+
+def cmd_click(ctx, a):
+    require_input(ctx)
+    if a.x is not None:
+        move(ctx, *to_screen(ctx, a.x, a.y, a.abs))
+    btn = {"left": "1", "middle": "2", "right": "3"}[a.button]
+    args = ["xdotool", "click"]
+    if a.double:
+        args += ["--repeat", "2", "--delay", "60"]
+    x(ctx, *args, btn)
+
+
+def cmd_drag(ctx, a):
+    require_input(ctx)
+    x1, y1 = to_screen(ctx, a.x1, a.y1, a.abs)
+    x2, y2 = to_screen(ctx, a.x2, a.y2, a.abs)
+    move(ctx, x1, y1)
+    x(ctx, "xdotool", "mousedown", "1")
+    try:
+        for i in range(1, 13):
+            move(ctx, round(x1 + (x2 - x1) * i / 12), round(y1 + (y2 - y1) * i / 12))
+            time.sleep(0.015)
+    finally:
+        x(ctx, "xdotool", "mouseup", "1")
+
+
+def cmd_scroll(ctx, a):
+    require_input(ctx)
+    if a.at:
+        move(ctx, *to_screen(ctx, a.at[0], a.at[1], a.abs))
+    btn = {"up": "4", "down": "5", "left": "6", "right": "7"}[a.direction]
+    x(ctx, "xdotool", "click", "--repeat", str(max(1, min(a.amount, 50))), "--delay", "20", btn)
+
+
+def cmd_type(ctx, a):
+    require_input(ctx)
+    if a.window:
+        focus(ctx, a.window)
+    text = a.text if a.text is not None else sys.stdin.read()
+    x(ctx, "xdotool", "type", "--clearmodifiers", "--delay", str(a.delay), "--", text)
+
+
+KEY_ALIASES = {
+    "enter": "Return", "return": "Return", "esc": "Escape", "escape": "Escape", "tab": "Tab",
+    "backspace": "BackSpace", "bksp": "BackSpace", "del": "Delete", "delete": "Delete", "ins": "Insert",
+    "insert": "Insert", "space": "space", "up": "Up", "down": "Down", "left": "Left", "right": "Right",
+    "home": "Home", "end": "End", "pgup": "Prior", "pageup": "Prior", "pgdn": "Next", "pagedown": "Next",
+    "menu": "Menu", "print": "Print",
+}
+MOD_ALIASES = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift", "alt": "alt", "altgr": "ISO_Level3_Shift",
+               "super": "super", "win": "super", "logo": "super", "meta": "super"}
+
+
+def xdo_combo(combo):
+    parts = combo.split("+")
+    if combo.endswith("++"):
+        parts = parts[:-2] + ["plus"]
+    *mods, key = parts
+    for m in mods:
+        if m.lower() not in MOD_ALIASES:
+            raise VError(f"Unknown modifier {m!r} in {combo!r}")
+    if re.fullmatch(r"[fF]\d{1,2}", key):
+        key = key.upper()
+    elif key.lower() in KEY_ALIASES:
+        key = KEY_ALIASES[key.lower()]
+    elif len(key) == 1 and mods:
+        key = key.lower()
+    return "+".join([MOD_ALIASES[m.lower()] for m in mods] + [key])
+
+
+def cmd_key(ctx, a):
+    require_input(ctx)
+    if a.window:
+        focus(ctx, a.window)
+    x(ctx, "xdotool", "key", "--clearmodifiers", "--delay", "50", *[xdo_combo(c) for c in a.combos])
+
+
+def cmd_wait(ctx, a):
+    time.sleep(max(0, min(a.seconds, 10)))
+
+
+# ---------------------------------------------------------------- CLI
+
+def main():
+    p = argparse.ArgumentParser(prog="vdesk", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("-d", "--display", type=int, default=int(os.environ.get("VDESK_DISPLAY", 99)),
+                   help="X display number (default 99 or $VDESK_DISPLAY)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("start", help="start Xvfb + openbox + D-Bus + VNC server")
+    s.add_argument("--size", default=DEFAULT_SIZE)
+    s.add_argument("--layout", default="es", help="keyboard layout (setxkbmap)")
+    s.add_argument("--view", action="store_true", help="also open the viewer in special:claude")
+    s.set_defaults(fn=cmd_start)
+    sub.add_parser("stop", help="kill the whole virtual desktop").set_defaults(fn=cmd_stop)
+    sub.add_parser("status").set_defaults(fn=cmd_status)
+    s = sub.add_parser("view", help="open the TigerVNC viewer in Hyprland's special:claude workspace")
+    s.add_argument("--interactive", action="store_true", help="let the user's mouse/keyboard reach the desktop")
+    s.add_argument("--show", action="store_true", help="also pop the special workspace open (only if the user asked)")
+    s.set_defaults(fn=cmd_view)
+    sub.add_parser("unview", help="close the viewer").set_defaults(fn=cmd_unview)
+    s = sub.add_parser("logs", help="journal of the desktop or of one unit")
+    s.add_argument("unit", nargs="?")
+    s.add_argument("-n", "--lines", type=int, default=40)
+    s.set_defaults(fn=cmd_logs)
+
+    sub.add_parser("windows").set_defaults(fn=cmd_windows)
+    s = sub.add_parser("shot", help="screenshot of the virtual screen")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--window", help="0xID | class:RE | title:RE")
+    g.add_argument("--region", help="X,Y,W,H in virtual-screen px (zoom)")
+    s.add_argument("--scale", type=float)
+    s.add_argument("--grid", type=int, nargs="?", const=100)
+    s.add_argument("--delay", type=float)
+    s.set_defaults(fn=cmd_shot)
+    sub.add_parser("cursor").set_defaults(fn=cmd_cursor)
+    s = sub.add_parser("clip", help="get/set the virtual desktop's clipboard")
+    s.add_argument("action", choices=["get", "set"])
+    s.add_argument("text", nargs="?")
+    s.set_defaults(fn=cmd_clip)
+
+    s = sub.add_parser("launch", help="run a command on the virtual desktop")
+    s.add_argument("command")
+    s.add_argument("--profile", help="isolated XDG config/cache/data dirs under ~/.local/share/claude-vdesk/profiles/")
+    s.add_argument("--cwd")
+    s.add_argument("--wait", type=float, help="seconds to wait for its window (default 10)")
+    s.set_defaults(fn=cmd_launch)
+    s = sub.add_parser("focus")
+    s.add_argument("window")
+    s.set_defaults(fn=cmd_focus)
+
+    def xy(sp, optional=False):
+        sp.add_argument("x", type=float, nargs="?" if optional else None)
+        sp.add_argument("y", type=float, nargs="?" if optional else None)
+        sp.add_argument("--abs", action="store_true")
+
+    s = sub.add_parser("move")
+    xy(s)
+    s.set_defaults(fn=cmd_move)
+    s = sub.add_parser("click")
+    xy(s, optional=True)
+    s.add_argument("--button", choices=["left", "right", "middle"], default="left")
+    s.add_argument("--right", dest="button", action="store_const", const="right")
+    s.add_argument("--middle", dest="button", action="store_const", const="middle")
+    s.add_argument("--double", action="store_true")
+    s.set_defaults(fn=cmd_click)
+    s = sub.add_parser("drag")
+    for n in ("x1", "y1", "x2", "y2"):
+        s.add_argument(n, type=float)
+    s.add_argument("--abs", action="store_true")
+    s.set_defaults(fn=cmd_drag)
+    s = sub.add_parser("scroll")
+    s.add_argument("direction", choices=["up", "down", "left", "right"])
+    s.add_argument("amount", type=int, nargs="?", default=3)
+    s.add_argument("--at", nargs=2, type=float, metavar=("X", "Y"))
+    s.add_argument("--abs", action="store_true")
+    s.set_defaults(fn=cmd_scroll)
+    s = sub.add_parser("type")
+    s.add_argument("text", nargs="?")
+    s.add_argument("--window")
+    s.add_argument("--delay", type=int, default=8)
+    s.set_defaults(fn=cmd_type)
+    s = sub.add_parser("key")
+    s.add_argument("combos", nargs="+")
+    s.add_argument("--window")
+    s.set_defaults(fn=cmd_key)
+    s = sub.add_parser("wait")
+    s.add_argument("seconds", type=float)
+    s.set_defaults(fn=cmd_wait)
+
+    a = p.parse_args()
+    try:
+        a.fn(Ctx(a.display), a)
+    except VError as e:
+        print(f"vdesk: {e}", file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

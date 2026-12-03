@@ -14,7 +14,7 @@ Dos skills de Claude Code, versionadas aquí y enlazadas en `~/.claude/skills/`:
 | Skill | Qué hace | Estado |
 |---|---|---|
 | `desktop-live` | Controla la **sesión real** de Hyprland. Comparte tu ratón y teclado, así que no puedes trabajar a la vez. | hecha |
-| `desktop-virtual` | Escritorio X11 virtual (`Xvfb :99`) aparte, que puedes ir revisando por VNC mientras trabajas. | pendiente |
+| `desktop-virtual` | Escritorio X11 virtual (`Xvfb :99`) aparte, que puedes ir revisando por VNC mientras trabajas. | hecha |
 
 ### desktop-live
 
@@ -39,10 +39,35 @@ Detalles:
 - **Freno:** `SUPER+Esc` crea `$XDG_RUNTIME_DIR/claude-desk/stop`. Mientras exista, `deskctl` rechaza toda acción de entrada y Claude debe pararse y preguntar. Solo lo libera el usuario, pulsando `SUPER+Esc` otra vez.
 - **Hyprland 0.57 con config Lua:** `hyprctl dispatch` ya no acepta la sintaxis antigua (`movecursor 10 10`). Hay que pasarle Lua: `hyprctl dispatch 'hl.dsp.cursor.move({ x = 10, y = 10 })'`. Ver `hyprland-lua-migration.md`.
 
+### desktop-virtual
+
+| Fichero | Qué hace |
+|---|---|
+| [`.claude/skills/desktop-virtual/SKILL.md`](../.claude/skills/desktop-virtual/SKILL.md) | Instrucciones para Claude. |
+| [`.claude/skills/desktop-virtual/vdesk`](../.claude/skills/desktop-virtual/vdesk) | Script en Python (solo stdlib): arranque/parada, visor, capturas, ratón, teclado, portapapeles. |
+| [`.config/hypr/sources/binds.lua`](../.config/hypr/sources/binds.lua) | `SUPER+O` → muestra/oculta el workspace especial `claude`, donde vive el visor. |
+
+Cómo está montado:
+
+- **Unidades systemd `--user` transitorias** dentro de `claudevdesk99.slice`: `Xvfb :99` (por defecto, del tamaño del área útil del monitor, 2560×1548: el visor es la única ventana de `special:claude`, Hyprland le da justo ese hueco y se ve a escala 1:1 sin bordes negros; TigerVNC no sabe escalar), un `dbus-daemon` de sesión propio, `openbox` y `x11vnc` (solo `127.0.0.1:5999`, contraseña aleatoria en `$XDG_RUNTIME_DIR/claude-vdesk-99/vncpass`). Cada app lanzada con `vdesk launch` es otra unidad en la misma slice, así que `vdesk stop` lo cierra todo de una vez.
+- **Aislamiento de la sesión real:** todo arranca con `env -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE` y con X11 forzado (`GDK_BACKEND=x11`, `QT_QPA_PLATFORM=xcb`, `ELECTRON_OZONE_PLATFORM_HINT=x11`…). El D-Bus propio evita que apps GTK de instancia única (Nautilus) abran la ventana en tu sesión. El portapapeles de `:99` también es independiente.
+- **`--profile NAME`** da a una app sus propios `XDG_CONFIG_HOME`/`CACHE`/`DATA`/`STATE` en `~/.local/share/claude-vdesk/profiles/NAME`, para navegadores y apps Electron que ya tengas abiertos.
+- **Entrada** con `xdotool` contra `:99` y **capturas** con `magick import -window root`.
+- **Visor:** TigerVNC (`vncviewer -ViewOnly -passwd …`) lanzado con `hl.dsp.exec_cmd(cmd, { workspace = "special:claude silent" })`, así que no aparece hasta que pulsas `SUPER+O`. Con `vdesk view --interactive` puedes tomar el control (por ejemplo, para escribir una contraseña).
+- **El freno `SUPER+Esc`** también bloquea `vdesk`.
+
+Problemas encontrados:
+
+- `x11vnc` se niega a arrancar si ve `WAYLAND_DISPLAY` o `XDG_SESSION_TYPE=wayland` ("Wayland sessions are as of now only supported via -rawfb"). El entorno del gestor systemd de usuario hereda las variables de Hyprland, de ahí el `env -u` y `XDG_SESSION_TYPE=x11`.
+- RealVNC Connect también instala `/usr/bin/vncviewer`, choca con `tigervnc` y no acepta `-ViewOnly` ni `-passwd`. Se sustituyó por `tigervnc`.
+- Alacritty cuenta doble cada clic de rueda que llega por XTEST. Es cosa de Alacritty, no de `vdesk`.
+
 ## Instalación
 
 ```bash
 sudo pacman -S ydotool wtype          # grim, slurp y python ya estaban
+sudo pacman -S xorg-server-xvfb openbox imagemagick x11vnc xclip xorg-setxkbmap tigervnc
+ln -sfn ~/.dotfiles/.claude/skills/desktop-virtual ~/.claude/skills/desktop-virtual
 systemctl --user enable --now ydotool
 ln -sfn ~/.dotfiles/.claude/skills/desktop-live ~/.claude/skills/desktop-live
 ```
