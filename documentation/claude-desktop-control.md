@@ -35,7 +35,7 @@ Herramientas usadas:
 Detalles:
 
 - **Coordenadas:** cada `shot` guarda en `$XDG_RUNTIME_DIR/claude-desk/last_shot.json` el origen y el factor de escala. `click X Y` usa píxeles de esa imagen y el script los convierte a coordenadas lógicas globales. Con `--abs` se usan coordenadas lógicas directamente.
-- **Sesiones:** las acciones de entrada exigen `deskctl begin "razón"`, que muestra una notificación roja y espera 3 s. La sesión caduca tras 5 min sin acciones. `deskctl end` avisa de que Claude ha devuelto el control.
+- **Sesiones:** las acciones de entrada exigen `deskctl begin "razón"`, que muestra una notificación roja y espera 3 s. La sesión caduca tras 5 min sin acciones. `deskctl end` avisa de que Claude ha devuelto el control y **vuelve a enfocar la ventana del chat de Claude** (la terminal o app que aloja la sesión: se busca subiendo por los procesos padre de `deskctl` hasta uno que tenga ventana en Hyprland; si no se encuentra, la ventana que estaba enfocada al hacer `begin`). No lo hace si el freno está echado; `end --stay` deja el foco donde está.
 - **Freno:** `SUPER+Esc` crea `$XDG_RUNTIME_DIR/claude-desk/stop`. Mientras exista, `deskctl` rechaza toda acción de entrada y Claude debe pararse y preguntar. Solo lo libera el usuario, pulsando `SUPER+Esc` otra vez.
 - **Hyprland 0.57 con config Lua:** `hyprctl dispatch` ya no acepta la sintaxis antigua (`movecursor 10 10`). Hay que pasarle Lua: `hyprctl dispatch 'hl.dsp.cursor.move({ x = 10, y = 10 })'`. Ver `hyprland-lua-migration.md`.
 

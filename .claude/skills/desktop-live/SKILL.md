@@ -13,7 +13,7 @@ Prefer, in order: a dedicated connector/MCP or CLI → Claude in Chrome for web 
 
 ## Rules
 
-- **Looking is free, touching is announced.** `windows`, `shot`, `cursor`, `status` never interfere with the user, use them any time. Every input command (`click move drag scroll type key focus workspace launch`) needs an active session: run `D begin "<what you are about to do, in Spanish>"` first. It shows a red notification and waits 3 s so the user can stop you. Run `D end` as soon as you are done so the user knows they have control back. Sessions expire after 5 min idle.
+- **Looking is free, touching is announced.** `windows`, `shot`, `cursor`, `status` never interfere with the user, use them any time. Every input command (`click move drag scroll type key focus workspace launch`) needs an active session: run `D begin "<what you are about to do, in Spanish>"` first. It shows a red notification and waits 3 s so the user can stop you. Run `D end` as soon as you are done: it tells the user they have control back and **refocuses the window of this Claude chat** (the terminal/app running this session), so the user lands back in the conversation. Use `D end --stay` only when the user should stay in the app to see the result (e.g. they asked you to open something for them). Sessions expire after 5 min idle.
 - Use `--no-countdown` only if the user explicitly asked to skip the warning in this conversation.
 - **Brake.** If any command prints `BRAKE ENGAGED`, the user pressed SUPER+Esc: stop immediately, do not retry, and ask the user what happened. Never remove `$XDG_RUNTIME_DIR/claude-desk/stop` or run `claude-brake.sh` yourself — only the user releases the brake (SUPER+Esc again).
 - Keep control short: batch a few actions per Bash call, then `shot` to verify. Do not leave a session open while thinking at length.
@@ -32,7 +32,7 @@ Prefer, in order: a dedicated connector/MCP or CLI → Claude in Chrome for web 
 
 | Command | Notes |
 |---|---|
-| `D begin "razón"` / `D end` | open/close a control session (notification + 3 s countdown) |
+| `D begin "razón"` / `D end [--stay]` | open/close a control session (notification + 3 s countdown); `end` refocuses Claude's chat window unless `--stay` |
 | `D focus SPEC` | focus a window (switches workspace if needed); verifies it worked |
 | `D workspace N` | switch workspace (`N`, `e+1`, `special:hidden`…) |
 | `D launch "cmd" [--wait [S]]` | run via Hyprland on the current workspace; `--wait` prints the new window's address |

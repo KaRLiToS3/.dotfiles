@@ -174,6 +174,30 @@ def resolve_window(spec):
     return hits[0]
 
 
+def parent_pid(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            # field 4 is ppid; comm (field 2) may contain spaces/parens, so split after the last ')'
+            return int(f.read().rsplit(")", 1)[1].split()[1])
+    except (OSError, IndexError, ValueError):
+        return 0
+
+
+def home_window():
+    """The window hosting this Claude session: the closest ancestor process that owns a window
+    (the terminal running `claude`, or the Claude app). None if not found (ssh, tmux server…)."""
+    by_pid = {}
+    for c in hypr_json("clients"):
+        if c["mapped"]:
+            by_pid.setdefault(c["pid"], c)
+    pid = os.getpid()
+    while pid > 1:
+        if pid in by_pid:
+            return by_pid[pid]
+        pid = parent_pid(pid)
+    return None
+
+
 def focus_window(spec):
     c = resolve_window(spec)
     dispatch(f'hl.dsp.focus({{ window = "address:{c["address"]}" }})')
@@ -302,13 +326,33 @@ def cmd_begin(a):
             if brake_on():
                 raise DeskError("The user engaged the brake during the countdown. Stop and ask.")
             time.sleep(0.1)
-    save(SESSION, {"reason": reason, "start": time.time(), "last": time.time()})
+    # remember where Claude's chat lives, to give focus back there on `end`
+    home = home_window() or hypr_json("activewindow") or {}
+    save(SESSION, {"reason": reason, "start": time.time(), "last": time.time(), "home": home.get("address")})
     print(f"session started: {reason}")
 
 
+def return_home(session):
+    """Focus the window of this Claude session again. Returns a status string."""
+    if brake_on():
+        return "brake engaged: focus left where the user put it"
+    home = home_window()
+    addr = home["address"] if home else session.get("home")
+    if not addr:
+        return "could not find Claude's window; focus left as is"
+    try:
+        c = focus_window(addr)
+    except DeskError as e:
+        return f"could not return to Claude's window: {e}"
+    return f"focus returned to {c['address']} ({c['class']}: {c['title'][:60]})"
+
+
 def cmd_end(a):
-    if os.path.exists(SESSION):
+    session = load(SESSION)
+    if session:
         os.remove(SESSION)
+        if not a.stay:
+            print(return_home(session))
         notify("Claude ha terminado y te devuelve el control", icon=5, ms=2500)
     print("session ended")
 
@@ -488,7 +532,8 @@ def main():
     s.add_argument("reason", nargs="?", help="short description shown to the user")
     s.add_argument("--no-countdown", action="store_true", help="skip the 3 s warning (only if the user asked)")
     s.set_defaults(fn=cmd_begin)
-    s = sub.add_parser("end", help="end the control session")
+    s = sub.add_parser("end", help="end the control session and focus Claude's chat window again")
+    s.add_argument("--stay", action="store_true", help="leave focus where it is (e.g. to show the user a result)")
     s.set_defaults(fn=cmd_end)
 
     def xy(sp, optional=False):
