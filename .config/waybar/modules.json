@@ -15,6 +15,17 @@
         "tooltip": false
     },
 
+    // Claude usando el escritorio (skills desktop-live / desktop-virtual). Oculto en reposo;
+    // deskctl y vdesk mandan SIGRTMIN+9 al cambiar de estado. Click = freno (SUPER+Esc).
+    "custom/claude-remote": {
+        "exec": "~/.config/waybar/scripts/claude-remote.sh",
+        "return-type": "json",
+        "interval": 5,
+        "signal": 9,
+        "escape": false,
+        "on-click": "~/.config/hypr/scripts/claude-brake.sh"
+    },
+
     // Reproductor (MPRIS: Spotify, navegador...). Se oculta si no suena nada.
     // Click: play/pausa · Click derecho: siguiente · Click central: anterior
     "mpris": {

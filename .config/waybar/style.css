@@ -45,6 +45,7 @@ window#waybar {
 }
 
 #custom-appmenu,
+#custom-claude-remote,
 #mpris,
 #workspaces,
 #stats,
@@ -122,6 +123,39 @@ window#waybar {
     color: @white;
     background-color: alpha(@red, 0.85);
     box-shadow: 0 0 14px alpha(@red, 0.7);
+}
+
+/* -----------------------------------------------------
+ * Claude usando el escritorio
+ * Solo el icono de grabar no lleva color en el markup, así que
+ * es lo único que hereda el color animado; la isla respira a la par.
+ * ----------------------------------------------------- */
+
+@keyframes claude-rec {
+    from {
+        color: alpha(@red, 0.25);
+        border-color: alpha(@red, 0.3);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+    }
+    to {
+        color: @red;
+        border-color: alpha(@red, 0.8);
+        box-shadow: 0 0 12px alpha(@red, 0.45);
+    }
+}
+
+#custom-claude-remote {
+    color: @fg;
+    padding: 0 14px 0 12px;
+}
+
+#custom-claude-remote.recording {
+    animation: claude-rec 1100ms ease-in-out infinite alternate;
+}
+
+#custom-claude-remote.braked {
+    color: @fg-dim;
+    border-color: alpha(@fg-dim, 0.5);
 }
 
 /* -----------------------------------------------------

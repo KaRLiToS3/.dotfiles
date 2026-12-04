@@ -62,6 +62,20 @@ Problemas encontrados:
 - RealVNC Connect también instala `/usr/bin/vncviewer`, choca con `tigervnc` y no acepta `-ViewOnly` ni `-passwd`. Se sustituyó por `tigervnc`.
 - Alacritty cuenta doble cada clic de rueda que llega por XTEST. Es cosa de Alacritty, no de `vdesk`.
 
+### Indicador en Waybar
+
+Mientras Claude usa cualquiera de las dos skills, aparece una isla en Waybar (a la izquierda, tras el lanzador) con ✻ Claude y un botón de grabar 󰑊 que late en rojo. En reposo está oculta.
+
+| Fichero | Qué hace |
+|---|---|
+| [`.config/waybar/scripts/claude-remote.sh`](../.config/waybar/scripts/claude-remote.sh) | Lee el estado y saca el JSON del módulo `custom/claude-remote`. |
+| [`.config/waybar/modules.json`](../.config/waybar/modules.json) / [`style.css`](../.config/waybar/style.css) | Módulo (`signal: 9`, `interval: 5`) y animación `claude-rec`. |
+
+- **Cuándo se enciende:** con una sesión de `deskctl` activa (`begin` hasta `end` o 5 min sin acciones), durante los 20 s siguientes a cada `deskctl shot` (Claude mirando la pantalla), o si ha habido algún comando de `vdesk` en los últimos 90 s (fichero `activity` en `$XDG_RUNTIME_DIR/claude-vdesk-N/`; `status`, `logs`, `wait` y `unview` no cuentan).
+- **Al instante:** `deskctl` (`begin`, `end`, `shot`), `vdesk` (al pasar de reposo a actividad y en `stop`) y `claude-brake.sh` mandan `pkill -RTMIN+9 waybar`. El `interval` solo sirve para apagarlo cuando caduca.
+- **Parpadeo:** el markup colorea el ✻ y el texto; el icono de grabar va sin color y hereda el `color` animado del CSS, así que es lo único que parpadea (la isla brilla a la vez). La animación solo existe con la clase `recording`, así que en reposo no gasta batería.
+- **Click** = `claude-brake.sh` (igual que `SUPER+Esc`). Con el freno echado, la isla se queda gris con 󰏤.
+
 ## Instalación
 
 ```bash

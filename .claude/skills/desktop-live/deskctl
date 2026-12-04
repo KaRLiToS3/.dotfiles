@@ -63,6 +63,11 @@ def dispatch(lua_expr):
         raise DeskError(f"hyprctl dispatch {lua_expr!r}: {out}")
 
 
+def poke_waybar():
+    """Refresh waybar's Claude indicator now (custom/claude-remote listens on SIGRTMIN+9)."""
+    subprocess.run(["pkill", "-RTMIN+9", "-x", "waybar"], capture_output=True)
+
+
 def notify(msg, icon=1, ms=3000, color="0"):
     subprocess.run(["hyprctl", "notify", str(icon), str(ms), color, msg], capture_output=True)
 
@@ -261,6 +266,7 @@ def cmd_shot(a):
     iw, ih = png_size(path)
     factor = iw / w
     save(LASTSHOT, {"path": path, "origin": [x, y], "factor": factor, "image_size": [iw, ih], "label": label})
+    poke_waybar()
 
     if a.grid:
         step = a.grid
@@ -329,6 +335,7 @@ def cmd_begin(a):
     # remember where Claude's chat lives, to give focus back there on `end`
     home = home_window() or hypr_json("activewindow") or {}
     save(SESSION, {"reason": reason, "start": time.time(), "last": time.time(), "home": home.get("address")})
+    poke_waybar()
     print(f"session started: {reason}")
 
 
@@ -354,6 +361,7 @@ def cmd_end(a):
         if not a.stay:
             print(return_home(session))
         notify("Claude ha terminado y te devuelve el control", icon=5, ms=2500)
+    poke_waybar()
     print("session ended")
 
 

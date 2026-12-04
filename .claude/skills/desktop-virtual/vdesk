@@ -124,6 +124,28 @@ def running(ctx):
     return unit_active(f"{ctx.prefix}-xvfb.service") and os.path.exists(ctx.xsock)
 
 
+PASSIVE_CMDS = {"status", "logs", "stop", "unview", "wait"}
+
+
+def mark_activity(ctx, cmd):
+    """Feed waybar's Claude indicator (custom/claude-remote): it blinks while `activity` is recent.
+    Signal waybar only on transitions (idle -> busy, stop) so busy loops stay cheap."""
+    path = os.path.join(ctx.run_dir, "activity")
+    if cmd == "stop":
+        stale = True
+    elif cmd in PASSIVE_CMDS or not os.path.isdir(ctx.run_dir):
+        return
+    else:
+        try:
+            stale = time.time() - os.path.getmtime(path) > 30
+        except OSError:
+            stale = True
+        with open(path, "w"):
+            pass
+    if stale:
+        subprocess.run(["pkill", "-RTMIN+9", "-x", "waybar"], capture_output=True)
+
+
 def require_running(ctx):
     if not running(ctx):
         raise VError(f"Virtual desktop {ctx.display} is not running: `vdesk start` first.")
@@ -649,11 +671,14 @@ def main():
     s.set_defaults(fn=cmd_wait)
 
     a = p.parse_args()
+    ctx = Ctx(a.display)
     try:
-        a.fn(Ctx(a.display), a)
+        a.fn(ctx, a)
     except VError as e:
         print(f"vdesk: {e}", file=sys.stderr)
         sys.exit(2)
+    finally:
+        mark_activity(ctx, a.cmd)
 
 
 if __name__ == "__main__":

@@ -18,3 +18,5 @@ else
     ydotool click 0x80 0x81 0x82 >/dev/null 2>&1   # suelta botones del ratón
     hyprctl notify 3 4000 "rgb(ff3333)" "FRENO: Claude ya no puede usar el escritorio (SUPER+Esc para liberar)"
 fi
+
+pkill -RTMIN+9 -x waybar   # refresca el indicador de Claude en waybar
