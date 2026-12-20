@@ -308,12 +308,23 @@ def cmd_start(ctx, a):
     save(ctx.state, {"size": a.size, "started": time.time()})
     print(f"virtual desktop {ctx.display} up: {a.size}, VNC 127.0.0.1:{ctx.port} (password-protected), "
           f"slice {ctx.slice}")
-    if a.view:
+    if not a.no_view:
         cmd_view(ctx, argparse.Namespace(interactive=False, show=False))
 
 
 def viewer_pattern(ctx):
     return f"vncviewer.*127.0.0.1::{ctx.port}"
+
+
+def viewer_open(ctx):
+    return subprocess.run(["pgrep", "-f", viewer_pattern(ctx)], capture_output=True).returncode == 0
+
+
+def ensure_viewer(ctx):
+    """Keep a (hidden) viewer in special:claude whenever there is something to watch, so SUPER+O
+    never shows an empty workspace. Leaves an existing viewer (maybe interactive) alone."""
+    if not viewer_open(ctx):
+        cmd_view(ctx, argparse.Namespace(interactive=False, show=False))
 
 
 def cmd_stop(ctx, a):
@@ -333,8 +344,7 @@ def cmd_status(ctx, a):
         parts = line.split()
         if parts:
             print(f"  {parts[0]:<40} {parts[2]}/{parts[3]}")
-    viewer = subprocess.run(["pgrep", "-f", viewer_pattern(ctx)], capture_output=True).returncode == 0
-    print(f"viewer: {'open (SUPER+O to show/hide)' if viewer else 'closed (`vdesk view`)'}")
+    print(f"viewer: {'open (SUPER+O to show/hide)' if viewer_open(ctx) else 'closed (`vdesk view`)'}")
     print(f"brake: {'ENGAGED' if os.path.exists(BRAKE) else 'off'}")
 
 
@@ -475,6 +485,7 @@ def cmd_launch(ctx, a):
         env.update({"XDG_CONFIG_HOME": f"{home}/config", "XDG_CACHE_HOME": f"{home}/cache",
                     "XDG_DATA_HOME": f"{home}/data", "XDG_STATE_HOME": f"{home}/state"})
     systemd_run(ctx, unit, ["sh", "-c", a.command], env=env, wd=a.cwd or HOME)
+    ensure_viewer(ctx)
     deadline = time.time() + (a.wait if a.wait is not None else 10)
     while time.time() < deadline:
         new = [w for w in client_ids(ctx) if w not in before]
@@ -592,7 +603,8 @@ def main():
     s = sub.add_parser("start", help="start Xvfb + openbox + D-Bus + VNC server")
     s.add_argument("--size", default=DEFAULT_SIZE)
     s.add_argument("--layout", default="es", help="keyboard layout (setxkbmap)")
-    s.add_argument("--view", action="store_true", help="also open the viewer in special:claude")
+    s.add_argument("--view", action="store_true", help=argparse.SUPPRESS)   # old flag: the viewer now opens by default
+    s.add_argument("--no-view", action="store_true", help="don't open the (hidden) viewer in special:claude")
     s.set_defaults(fn=cmd_start)
     sub.add_parser("stop", help="kill the whole virtual desktop").set_defaults(fn=cmd_stop)
     sub.add_parser("status").set_defaults(fn=cmd_status)

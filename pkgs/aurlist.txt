@@ -1,7 +1,7 @@
 android-studio
 bibata-cursor-theme
 brave-bin
-burpsuite
+comfyui
 i386-elf-gcc
 intellij-idea-ultimate-edition
 nautilus-open-any-terminal

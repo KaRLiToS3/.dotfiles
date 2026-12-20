@@ -42,6 +42,7 @@ gnome-keyring
 gradle
 grim
 grub
+gthumb
 gvfs
 htop
 hydra
@@ -88,6 +89,7 @@ noto-fonts-extra
 ntfs-3g
 nvidia-open-dkms
 nwg-look
+ollama-cuda
 openbox
 openssh
 openvpn
@@ -146,6 +148,7 @@ texlive-pstricks
 texlive-publishers
 texlive-xetex
 tigervnc
+time
 tree
 ttf-caladea
 ttf-carlito

@@ -45,7 +45,7 @@ Detalles:
 |---|---|
 | [`.claude/skills/desktop-virtual/SKILL.md`](../.claude/skills/desktop-virtual/SKILL.md) | Instrucciones para Claude. |
 | [`.claude/skills/desktop-virtual/vdesk`](../.claude/skills/desktop-virtual/vdesk) | Script en Python (solo stdlib): arranque/parada, visor, capturas, ratón, teclado, portapapeles. |
-| [`.config/hypr/sources/binds.lua`](../.config/hypr/sources/binds.lua) | `SUPER+O` → muestra/oculta el workspace especial `claude`, donde vive el visor. |
+| [`.config/hypr/sources/binds.lua`](../.config/hypr/sources/binds.lua) | `SUPER+O` → `claude-vdesk-view.sh`: muestra/oculta el workspace especial `claude`, donde vive el visor; si el escritorio virtual está encendido pero el visor no, lo abre antes; si no hay escritorio virtual, avisa con una notificación. |
 
 Cómo está montado:
 
@@ -53,7 +53,7 @@ Cómo está montado:
 - **Aislamiento de la sesión real:** todo arranca con `env -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE` y con X11 forzado (`GDK_BACKEND=x11`, `QT_QPA_PLATFORM=xcb`, `ELECTRON_OZONE_PLATFORM_HINT=x11`…). El D-Bus propio evita que apps GTK de instancia única (Nautilus) abran la ventana en tu sesión. El portapapeles de `:99` también es independiente.
 - **`--profile NAME`** da a una app sus propios `XDG_CONFIG_HOME`/`CACHE`/`DATA`/`STATE` en `~/.local/share/claude-vdesk/profiles/NAME`, para navegadores y apps Electron que ya tengas abiertos.
 - **Entrada** con `xdotool` contra `:99` y **capturas** con `magick import -window root`.
-- **Visor:** TigerVNC (`vncviewer -ViewOnly -passwd …`) lanzado con `hl.dsp.exec_cmd(cmd, { workspace = "special:claude silent" })`, así que no aparece hasta que pulsas `SUPER+O`. Con `vdesk view --interactive` puedes tomar el control (por ejemplo, para escribir una contraseña).
+- **Visor:** TigerVNC (`vncviewer -ViewOnly -passwd …`) lanzado con `hl.dsp.exec_cmd(cmd, { workspace = "special:claude silent" })`, así que no aparece hasta que pulsas `SUPER+O`. Se abre solo con `vdesk start` y con cada `vdesk launch` si estaba cerrado (antes había que pedir `vdesk view` a mano y, si Claude no lo hacía, `SUPER+O` enseñaba un workspace vacío aunque KiCad estuviera corriendo). Con `vdesk view --interactive` puedes tomar el control (por ejemplo, para escribir una contraseña).
 - **El freno `SUPER+Esc`** también bloquea `vdesk`.
 
 Problemas encontrados:
