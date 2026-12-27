@@ -14,5 +14,4 @@ vmware-workstation
 waybar-git
 wlogout
 wlogout-debug
-wlroots0.18
 yay-bin
