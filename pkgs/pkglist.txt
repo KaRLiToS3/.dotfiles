@@ -107,9 +107,7 @@ pipewire-pulse
 power-profiles-daemon
 psensor
 python-dbus
-python-openai-whisper
 python-pip
-python-pipx
 qemu-base
 qt5-wayland
 qt5ct
@@ -170,6 +168,7 @@ ttf-roboto
 udiskie
 unrar
 usbutils
+uv
 uwsm
 vim
 webp-pixbuf-loader
