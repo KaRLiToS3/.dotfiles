@@ -82,6 +82,7 @@ netctl
 network-manager-applet
 networkmanager
 nmap
+nodejs-lts-krypton
 noto-fonts
 noto-fonts-cjk
 noto-fonts-emoji
