@@ -17,4 +17,6 @@ fi
 
 git add -A
 git commit -m "Auto-sync: $(date +'%Y-%m-%d %H:%M:%S')"
-git push origin main
+# HEAD:main publishes the commit above whatever branch is checked out; a plain
+# 'push origin main' silently uploads nothing from any other branch.
+git push origin HEAD:main
