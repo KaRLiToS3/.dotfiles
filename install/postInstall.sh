@@ -81,6 +81,13 @@ if [[ "$answer" =~ ^[Yy]$ ]]; then
         fi
     done
 
+    # fontconfig >= 2.19 no longer reads ~/.fonts. Link file by file: a .local/
+    # folder in the repo would make the loop above delete ~/.local/share
+    mkdir -p "$USER_HOME/.local/share/fonts"
+    for font in "$USER_HOME"/.dotfiles/.fonts/*; do
+        ln -sf "$font" "$USER_HOME/.local/share/fonts/"
+    done
+
     #Change ownership of the .dotfiles directory
     chown -R "$SUDO_USER":"$SUDO_USER" "$USER_HOME"
 
