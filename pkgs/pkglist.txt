@@ -30,6 +30,7 @@ dunst
 efibootmgr
 eog
 exfatprogs
+file-roller
 firefox
 fnm
 foot
@@ -39,6 +40,7 @@ github-cli
 glaze
 gnome-calculator
 gnome-keyring
+go
 gradle
 grim
 grub
@@ -48,11 +50,14 @@ htop
 hydra
 hyprland
 hyprland-protocols
+hyprland-qt-support
 hyprpaper
 i2c-tools
 imagemagick
 imwheel
+inetutils
 inter-font
+jq
 kicad
 kicad-library
 kicad-library-3d
@@ -82,7 +87,6 @@ netctl
 network-manager-applet
 networkmanager
 nmap
-nodejs-lts-krypton
 noto-fonts
 noto-fonts-cjk
 noto-fonts-emoji
@@ -109,7 +113,9 @@ python-pipx
 qemu-base
 qt5-wayland
 qt5ct
+qt6-wayland
 qt6ct
+ripgrep
 rofi
 rog-control-center
 sassc
@@ -166,6 +172,7 @@ unrar
 usbutils
 uwsm
 vim
+webp-pixbuf-loader
 wev
 wf-recorder
 wget
@@ -181,6 +188,7 @@ xdg-user-dirs
 xdg-utils
 xdotool
 xorg-server-xvfb
+xreader
 ydotool
 zip
 zsh

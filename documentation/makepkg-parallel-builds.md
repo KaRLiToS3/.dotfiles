@@ -20,3 +20,8 @@ ln -s ~/.dotfiles/.config/pacman ~/.config/pacman
 
 Son 16 hilos y no 32 para no agotar los 30 GB de RAM con proyectos grandes de
 C++. Para cambiarlo solo una vez: `MAKEFLAGS="-j8" yay -S <paquete>`.
+
+## Paquetes `-debug`
+
+El mismo fichero añade `OPTIONS+=(!debug)`. Arch activa `debug` por defecto y
+cada paquete de AUR generaba otro `-debug`; entre 12 ocupaban casi 2 GB.

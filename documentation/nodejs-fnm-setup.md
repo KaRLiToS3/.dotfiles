@@ -1,17 +1,21 @@
-# Node.js via fnm — Claude Code auto-update fix
+# Node.js con fnm
 
-**Problem:** Node installed via pacman is root-owned, so Claude Code couldn't auto-update.
+**Actualizado:** 2026-12-30
 
-**Fix:** Install Node through `fnm`, which stores versions in `~/.local/share/fnm/` (user-owned).
+Node se gestiona solo con `fnm`, que guarda las versiones en
+`~/.local/share/fnm/` (sin sudo). No hace falta `nodejs` ni `npm` de pacman:
+cada Node de fnm trae su propio `npm` y `npx`.
 
 ```bash
 sudo pacman -S fnm
 fnm install --lts
-fnm use lts-latest
-npm install -g @anthropic-ai/claude-code
+fnm default lts-latest
 ```
 
-Shell init added to `~/.zsh/fnm.zsh` (auto-sourced by `.zshrc`):
-```zsh
-eval "$(fnm env --use-on-cd --shell zsh)"
-```
+[`.zsh/fnm.zsh`](../.zsh/fnm.zsh) lo carga en cada terminal, y `--use-on-cd`
+cambia de versión al entrar en una carpeta con `.node-version`.
+
+- Los paquetes de `npm install -g` son de **cada versión** de Node.
+- Fuera de zsh (servicios, scripts del sistema) no existe `node`.
+- Claude Code ya no se instala con npm, sino con `claude install`
+  (ver [`pkgs/manual.md`](../pkgs/manual.md)).

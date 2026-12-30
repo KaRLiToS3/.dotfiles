@@ -13,5 +13,4 @@ vmware-keymaps
 vmware-workstation
 waybar-git
 wlogout
-wlogout-debug
 yay-bin
